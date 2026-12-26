@@ -32,22 +32,18 @@ for (const [key, value] of Object.entries({
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
-const originalHeight = Object.getOwnPropertyDescriptor(dom.HTMLElement.prototype, "offsetHeight");
-const originalWidth = Object.getOwnPropertyDescriptor(dom.HTMLElement.prototype, "offsetWidth");
-Object.defineProperties(dom.HTMLElement.prototype, {
-    offsetHeight: {
+// happy-dom has no layout engine. The virtualizer measures the scroll viewport's client box.
+const dimensions = { offsetHeight: 480, offsetWidth: 300, clientHeight: 480, clientWidth: 300 };
+const originalDimensions = new Map<string, PropertyDescriptor | undefined>();
+for (const [key, size] of Object.entries(dimensions)) {
+    originalDimensions.set(key, Object.getOwnPropertyDescriptor(dom.HTMLElement.prototype, key));
+    Object.defineProperty(dom.HTMLElement.prototype, key, {
         configurable: true,
         get() {
-            return this.classList.contains("drama-rail-list") ? 480 : 0;
+            return this.classList.contains("drama-rail-list") ? size : 0;
         },
-    },
-    offsetWidth: {
-        configurable: true,
-        get() {
-            return this.classList.contains("drama-rail-list") ? 300 : 0;
-        },
-    },
-});
+    });
+}
 
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -146,8 +142,10 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-    if (originalHeight) Object.defineProperty(dom.HTMLElement.prototype, "offsetHeight", originalHeight);
-    if (originalWidth) Object.defineProperty(dom.HTMLElement.prototype, "offsetWidth", originalWidth);
+    for (const [key, descriptor] of originalDimensions) {
+        if (descriptor) Object.defineProperty(dom.HTMLElement.prototype, key, descriptor);
+        else Reflect.deleteProperty(dom.HTMLElement.prototype, key);
+    }
     for (const [key, value] of globals) {
         if (value) Object.defineProperty(globalThis, key, value);
         else Reflect.deleteProperty(globalThis, key);
