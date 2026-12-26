@@ -15,4 +15,4 @@ GOCACHE="$PWD/../.local/cache/go-build" go test -count=1 ./internal/agent/archit
 
 专项负例测试证明越层导入、别名隐藏的 map、文件/函数规模增长和基线回退都会失败；它们不编译违规样例，因此无需安装业务依赖。
 
-CI 的 Agent job 使用固定 golangci-lint v2.5.0、明确的 `.golangci.yml` 和 `./internal/agent/...` 范围。golangci 负责 govet/ineffassign/staticcheck；本包负责上述架构约束，不对整个旧 app 仓库一刀切开启复杂度 lint。
+CI 的 Agent job 使用固定 golangci-lint v2.10.1、明确的 `.golangci.yml` 和 `./internal/agent/...` 范围。golangci 负责 govet/ineffassign/staticcheck；本包负责上述架构约束，不对整个旧 app 仓库一刀切开启复杂度 lint。
