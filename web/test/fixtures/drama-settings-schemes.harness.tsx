@@ -6,6 +6,8 @@ import type { DramaRecommendedSettingsPreset, DramaSettingsPreset, DramaSettings
 const dom = new Window({ url: "http://localhost/projects/p1?view=settings" });
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     localStorage: dom.localStorage,

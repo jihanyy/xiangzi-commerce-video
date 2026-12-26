@@ -6,6 +6,8 @@ import type { DramaRecommendedSettingsPreset } from "@/services/api/drama-settin
 const dom = new Window({ url: "http://localhost/projects/new" });
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     localStorage: dom.localStorage,

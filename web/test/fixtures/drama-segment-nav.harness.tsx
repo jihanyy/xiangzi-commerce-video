@@ -6,6 +6,8 @@ const dom = new Window({ url: "http://localhost/projects/p1/e/ep1?segment=0" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,

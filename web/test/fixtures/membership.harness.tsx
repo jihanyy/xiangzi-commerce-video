@@ -4,6 +4,8 @@ import { Window } from "happy-dom";
 const dom = new Window({ url: "https://canvas.example/" });
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     localStorage: dom.localStorage,
