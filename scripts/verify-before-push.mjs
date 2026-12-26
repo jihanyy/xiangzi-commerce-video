@@ -2,11 +2,11 @@
 /**
  * 推送前本地验证：按 .github/workflows/quality.yml 的口径，只检查本次改动涉及的部分，并行运行。
  *
- *   bun scripts/verify-before-push.mjs              # 按相对 origin/main 的改动自动选择 Web / 后端检查
+ *   bun scripts/verify-before-push.mjs              # 按相对 origin/simple 的改动自动选择 Web / 后端检查
  *   bun scripts/verify-before-push.mjs --all        # Web 与后端全部检查
  *   bun scripts/verify-before-push.mjs --only web   # 只跑 Web（迭代时用；推送前最后一次用默认范围）
  *
- * 选项：--base <ref>（默认 origin/main）、--jobs <n>（同时运行的检查数，默认 CPU 核数）、
+ * 选项：--base <ref>（默认 origin/simple）、--jobs <n>（同时运行的检查数，默认 CPU 核数）、
  *       --app-shards <n>（internal/app 用例分片数，默认 4，与 CI 一致）、--skip-e2e、--only web|backend、--all。
  * 预演台 Chrome E2E 只在 web/ 下路径含 previs 的改动或 --all 时运行。
  *
@@ -29,7 +29,7 @@ const TASK_TIMEOUT_MS = 25 * 60 * 1000;
 const options = parseArgs(process.argv.slice(2));
 
 function parseArgs(argv) {
-    const result = { base: "origin/main", jobs: cpus().length, appShards: 4, skipE2e: false, only: "", all: false };
+    const result = { base: "origin/simple", jobs: cpus().length, appShards: 4, skipE2e: false, only: "", all: false };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const value = () => {
@@ -93,7 +93,7 @@ const dirty = lines(git(["status", "--porcelain"]));
 const changed = [...new Set([...lines(git(["diff", "--name-only", base])), ...lines(git(["ls-files", "--others", "--exclude-standard"]))])];
 const workflowChanged = changed.some((file) => file.startsWith(".github/workflows/") || file.startsWith("scripts/verify-before-push"));
 const wantWeb = options.only ? options.only === "web" : options.all || workflowChanged || changed.some((file) => file.startsWith("web/"));
-const wantBackend = options.only ? options.only === "backend" : options.all || workflowChanged || changed.some((file) => file.startsWith("backend/") || file.startsWith(".github/scripts/"));
+const wantBackend = options.only ? options.only === "backend" : options.all || workflowChanged || changed.some((file) => file.startsWith("backend/") || file.startsWith(".github/scripts/") || file.startsWith("plugin-packages/"));
 const formatHead = dirty.length ? snapshotCommit() : git(["rev-parse", "HEAD"]);
 
 console.log(`基准 ${options.base} @ ${base.slice(0, 8)}，相对基准改动 ${changed.length} 个文件${dirty.length ? `（含 ${dirty.length} 个未提交改动）` : ""}`);
@@ -130,6 +130,7 @@ if (wantWeb) {
 } else skipped.push("Web 检查（没有 web/ 改动）");
 
 if (wantBackend) {
+    tasks.push({ name: "backend:go-version", cwd: ROOT, cmd: process.platform === "win32" ? "python" : "python3", args: [".github/scripts/check-go-version.py"], weight: 5 });
     if (spawnSync("go", ["version"]).status !== 0) {
         console.error("✗ 有后端改动，但本机没有可用的 go；请安装 backend/go.mod 要求的 Go 版本。");
         process.exit(1);
@@ -195,6 +196,10 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 function killTree(child) {
     // pid 必须是真实子进程：process.kill(-0) 会向本脚本所在的进程组发信号。
     if (!child?.pid) return;
+    if (process.platform === "win32") {
+        spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+        return;
+    }
     try {
         process.kill(-child.pid, "SIGTERM");
     } catch {
@@ -220,7 +225,13 @@ function runTask(task) {
         let output = "";
         const startedAt = Date.now();
         // 独立进程组：超时或中断时能结束 vite、chrome、go 子进程。
-        const child = spawn(task.cmd, args, { cwd: task.cwd, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", ...task.env }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(task.cmd, args, {
+            cwd: task.cwd,
+            env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", ...task.env },
+            detached: process.platform !== "win32",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+        });
         running.set(task.name, child);
         const collect = (chunk) => {
             output += chunk;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock } from "bun:test";
 import { Window } from "happy-dom";
+import catalog from "../../../backend/internal/workbench/seed/catalog.json";
 import type { AiConfig } from "../../src/stores/use-config-store";
 import type { ModelQuoteRequest } from "../../src/services/api/logical-models";
 import type { CreateTaskInput, GenerationTask } from "../../src/services/api/task-center";
@@ -42,6 +43,28 @@ let config: AiConfig;
 mock.module("@/stores/use-config-store", () => ({ ...stores, useEffectiveConfig: () => config }));
 const api = await import("../../src/services/api/workbench");
 const requests: Parameters<typeof api.createWorkbenchTask>[0][] = [];
+function productTemplate(kind: WorkbenchKind): WorkbenchTool {
+    const entry = catalog.find((item) => item.key === (kind === "image" ? "product-white-hero" : "product-hero-motion"))!;
+    return {
+        id: entry.key,
+        name: entry.name,
+        kind,
+        categoryId: entry.categoryId,
+        subtitle: entry.focus,
+        description: entry.focus,
+        enabled: true,
+        sortOrder: 0,
+        inputContract: {
+            promptRequired: true,
+            minTextReferences: 0,
+            slots: [{ key: "reference-main", name: entry.inputOne, mediaTypes: ["image"], minCount: 1, maxCount: 4, required: true }],
+        },
+        presets: [
+            { id: "standard", name: "标准", promptTemplate: entry.focus },
+            { id: "detail", name: "细节", promptTemplate: entry.focus + "，保留商品细节" },
+        ],
+    };
+}
 const customRequests: CreateTaskInput[] = [];
 const history: Record<WorkbenchKind, GenerationTask[]> = { image: [], video: [] };
 let deleteRequests = 0;
@@ -53,15 +76,19 @@ mock.module("@/services/api/workbench", () => ({
     ...api,
     listWorkbenchTools: async (kind: WorkbenchKind) => ({
         tools: Array.from({ length: kind === "image" ? 5 : 7 }, (_, index): WorkbenchTool => ({
-            id: `${kind}-template-${index}`,
-            kind,
-            categoryId: index === 0 ? "product" : "scene",
-            name: `${kind} 模板 ${index}`,
-            subtitle: "",
-            description: "",
-            sortOrder: index,
-            enabled: true,
-            presets: [],
+            ...(index === 0
+                ? productTemplate(kind)
+                : {
+                      id: `${kind}-template-${index}`,
+                      kind,
+                      categoryId: "scene",
+                      name: `${kind} 模板 ${index}`,
+                      subtitle: "",
+                      description: "",
+                      sortOrder: index,
+                      enabled: true,
+                      presets: [],
+                  }),
         })),
     }),
     listWorkbenchTasks: async (kind: WorkbenchKind) => {
@@ -322,6 +349,36 @@ async function checkTemplates(host: HTMLElement, kind: WorkbenchKind) {
     const all = Array.from(host.querySelectorAll(".wb-quick-templates-head button")).find((button) => button.textContent?.trim() === "全部模板");
     assert.ok(all);
     await act(async () => all.click());
+    const product = productTemplate(kind);
+    const commerce = Array.from(host.querySelectorAll<HTMLButtonElement>(".wb-rail-item")).find((button) => button.textContent?.includes("商品营销"));
+    assert.ok(commerce);
+    await act(async () => commerce.click());
+    const card = host.querySelector<HTMLButtonElement>(".wb-scene-card")!;
+    assert.equal(card.querySelector("strong")?.textContent, product.name);
+    await act(async () => card.click());
+    assert.ok(host.querySelector<HTMLButtonElement>(".wb-submit")?.disabled);
+    assert.match(host.querySelector(".wb-ref-strip")?.textContent || "", /商品.*必填/);
+    const variants = host.querySelectorAll<HTMLButtonElement>(".wb-preset");
+    assert.equal(variants[0].getAttribute("aria-pressed"), "true");
+    await act(async () => variants[1].click());
+    const event = new dom.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files: [new File(["image"], "product.png", { type: "image/png" })], types: ["Files"] } });
+    await act(async () => host.querySelector(".wb-ref-strip")!.dispatchEvent(event));
+    await act(async () => submit!());
+    const submitted = requests.pop();
+    assert.equal(submitted?.toolId, product.id);
+    assert.equal(submitted?.presetId, product.presets[1].id);
+    assert.equal(submitted?.prompt, product.presets[1].promptTemplate);
+    assert.equal(submitted?.references?.[0].slotKey, "reference-main");
+    if (kind === "video") assert.equal(submitted.operation, "image_to_video");
+    await act(async () => host.querySelector<HTMLButtonElement>(".wb-new-btn")!.click());
+    await act(async () => confirmation!.onOk());
+    await act(async () => host.querySelector<HTMLElement>(".wb-inspiration summary")!.click());
+    await act(async () =>
+        Array.from(host.querySelectorAll<HTMLButtonElement>(".wb-quick-templates-head button"))
+            .find((button) => button.textContent?.trim() === "全部模板")!
+            .click(),
+    );
     const results = host.querySelector<HTMLElement>(".wb-library.is-embedded .wb-library-main")!;
     const scenes = Array.from(host.querySelectorAll<HTMLButtonElement>(".wb-rail-item")).find((button) => button.textContent?.includes("做场景"));
     assert.ok(results && scenes);

@@ -2,6 +2,9 @@ name: Quality checks
 
 on:
   pull_request:
+  push:
+    branches: [simple]
+  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -14,8 +17,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  toolchain:
+    name: Check Go compatibility
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the minimum Go version against the build images
+        run: python3 .github/scripts/check-go-version.py
+
   agent-lint:
     name: Agent architecture and static checks
+    needs: toolchain
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -41,6 +53,7 @@ jobs:
   # 这里把它按用例名轮转分成 4 片，其余包作为第 5 片，5 个 Runner 并行；汇总由 Backend checks 完成。
   backend-tests:
     name: Backend tests (${{ matrix.shard }})
+    needs: toolchain
     # 固定测试环境，避免 ubuntu-latest 滚动升级改变 Redis 软件源与运行时。
     runs-on: ubuntu-24.04
     # go test 自身有 20 分钟超时；这里兜底防止依赖服务卡死时占用 Runner 数小时。
@@ -190,6 +203,7 @@ jobs:
 
   payment-plugins:
     name: Payment plugin artifacts
+    needs: toolchain
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -200,11 +214,11 @@ jobs:
       # 发布时 backend/Dockerfile 会在两种架构的原生 Runner 上执行 smoke。
       # PR 仍独立验证双架构，不能因没有发布任务而遗漏 ARM64 验收。
       - uses: docker/setup-qemu-action@v3
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/simple'
       - uses: docker/setup-buildx-action@v3
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/simple'
       - name: Build and execute payment packages for every image platform
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/simple'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -260,3 +274,16 @@ jobs:
         run: |
           google-chrome --version || chromium --version
           bun run test:previs:e2e
+
+  quality:
+    name: Quality gate
+    needs: [toolchain, agent-lint, backend, payment-plugins, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all checks to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'
