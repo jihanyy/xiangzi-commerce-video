@@ -4,6 +4,8 @@ import { Window } from "happy-dom";
 const dom = new Window({ url: "http://localhost/teams/team-a/wallet" });
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
