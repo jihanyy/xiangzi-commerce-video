@@ -104,12 +104,14 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
         return { config: request, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: responses[request.url!] } };
     };
     const links = (selector: string) => Array.from(host.querySelectorAll(selector), (link) => link.getAttribute("href"));
-    const waitForShortcuts = async () => {
-        for (let i = 0; i < 50 && !host.querySelector(".vp-shortcut-pill"); i++) {
+    const expectShortcuts = async (expected: string[]) => {
+        // 素材解析和视频工具分别加载，首个入口出现时视频工具可能仍在请求中。
+        for (let i = 0; i < 50 && links(".vp-shortcut-pill").length < expected.length; i++) {
             await act(async () => {
                 await Bun.sleep(10);
             });
         }
+        expect(links(".vp-shortcut-pill")).toEqual(expected);
     };
     useAuthSettingsStore.setState({ settings: null, status: "idle" });
     useUserStore.setState({ user: null, hydrated: true });
@@ -155,10 +157,9 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
                 </QueryClientProvider>,
             ),
         );
-        await waitForShortcuts();
+        await expectShortcuts(["/toolbox/media-parse", "/toolbox/video-subtitle-erase", "/toolbox/video-quality-enhance"]);
         expect(links(".app-workspace-nav-link")).toEqual(["/", "/toolbox/image", "/toolbox/video", "/director", "/canvas", "/assets", "/skills", "https://example.com"]);
         expect(links(".creation-studio-card")).toEqual(["/canvas", "/toolbox/image", "/toolbox/video"]);
-        expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse", "/toolbox/video-subtitle-erase", "/toolbox/video-quality-enhance"]);
         expect(host.querySelector(".app-workspace-topbar-wallet")).toBeNull();
         expect(host.querySelector(".app-workspace-topbar")?.textContent).toContain("登录 / 注册");
         expect(requests).not.toContain("/features");
@@ -199,8 +200,7 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
                 </QueryClientProvider>,
             );
         });
-        await waitForShortcuts();
-        expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse", "/toolbox/video-watermark-remove"]);
+        await expectShortcuts(["/toolbox/media-parse", "/toolbox/video-watermark-remove"]);
         await act(async () => useUserStore.getState().clearSession());
         expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse"]);
         expect(useUserStore.getState().features.shortDramaEnabled).toBe(false);
