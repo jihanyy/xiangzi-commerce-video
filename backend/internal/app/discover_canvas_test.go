@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -384,6 +385,12 @@ func TestDiscoverCanvasProtectsCustomCoverAndSnapshotFromDetachedCleanup(t *test
 
 	// 走完整定时清理入口（ResourceCleanupCandidates -> cleanupDetachedUserResources -> DeleteDetachedResources）。
 	svc.cleanupDetachedResources()
+	// 等待孤立资源的异步删除完成，避免后台写入与后续 SQLite 清理事务争锁。
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := svc.StopWorker(ctx); err != nil {
+		t.Fatal(err)
+	}
 	assertModelCount(t, db, &model.Resource{}, "id = ?", 1, customCoverRes.ID)
 	assertModelCount(t, db, &model.Resource{}, "id = ?", 1, snapshotRes.ID)
 	assertModelCount(t, db, &model.Resource{}, "id = ?", 0, orphanRes.ID)
