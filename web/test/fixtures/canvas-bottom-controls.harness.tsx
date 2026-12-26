@@ -3,6 +3,18 @@ import { Window } from "happy-dom";
 import type { ComponentProps } from "react";
 
 const dom = new Window({ url: "http://localhost/" });
+// Motion cancels replaced animations during toolbar updates. Observe the rejected
+// finished promise for these cancellations while leaving other failures visible.
+class ToolbarAnimation extends dom.Animation {
+    override cancel() {
+        void this.finished.catch((error: unknown) => {
+            if (!(error instanceof dom.DOMException && error.name === "AbortError")) throw error;
+        });
+        super.cancel();
+    }
+}
+// Element.animate() resolves the constructor on its owning window.
+Object.defineProperty(dom, "Animation", { configurable: true, value: ToolbarAnimation });
 const observers = new Set<TestResizeObserver>();
 class TestResizeObserver {
     elements = new Set<Element>();
@@ -22,6 +34,8 @@ class TestResizeObserver {
 }
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,

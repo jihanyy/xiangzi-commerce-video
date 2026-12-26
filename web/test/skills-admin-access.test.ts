@@ -38,7 +38,19 @@ import { createDrama } from "@/services/api/drama";
 
 const dom = new Window({ url: "https://skills.example.com/skills" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
-for (const [key, value] of Object.entries({ window: dom, document: dom.document, navigator: dom.navigator, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true })) {
+for (const [key, value] of Object.entries({
+    window: dom,
+    document: dom.document,
+    navigator: dom.navigator,
+    HTMLElement: dom.HTMLElement,
+    Element: dom.Element,
+    SVGElement: dom.SVGElement,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
+    Node: dom.Node,
+    Event: dom.Event,
+    IS_REACT_ACT_ENVIRONMENT: true,
+})) {
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
