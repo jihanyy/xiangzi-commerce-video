@@ -163,6 +163,8 @@ func TestRunRequiresSettledBeforeEOF(t *testing.T) {
 func TestRunDoesNotLeakBackendEnvironment(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://secret")
 	fakeRuntime(t, `
+// Match the real runtime protocol: consume the request before responding.
+for await (const chunk of process.stdin) {}
 if (process.env.DATABASE_URL) {
   process.stdout.write(JSON.stringify({ event: "runtime_error", message: "leaked" }) + "\n");
   process.exitCode = 1;
