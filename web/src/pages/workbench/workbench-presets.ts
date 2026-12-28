@@ -131,11 +131,15 @@ const PAGE_USE_CASES = new Map([
     ["short-video", "做短片"],
     ["storyboard", "做分镜"],
     ["ecommerce", "商品营销"],
+    ["hotel", workbenchCategoryLabel("hotel")],
+    ["dining", workbenchCategoryLabel("dining")],
+    ["event-marketing", workbenchCategoryLabel("event-marketing")],
 ]);
 
 export function workbenchUseCase(tool: WorkbenchTool) {
     if (isCommerceWorkbenchTool(tool)) return "ecommerce";
     const category = tool.categoryId;
+    if (category === "hotel" || category === "dining" || category === "event-marketing") return category;
     if (tool.kind === "image") {
         if (category === "enhancement" || /换背景|写真真实感增强/.test(tool.name)) return "edit-photo";
         if (category === "short-video") return "cover";

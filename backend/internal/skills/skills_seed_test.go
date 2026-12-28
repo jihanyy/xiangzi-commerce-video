@@ -47,9 +47,12 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 			t.Fatalf("packaged license of %s: %v", entry.Key, err)
 		}
 	}
-	firstParty, err := svc.repo.Skill("yingce-short-drama-workflow")
-	if err != nil || firstParty.SourceType != "builtin" {
-		t.Fatalf("first-party workflow: %#v %v", firstParty, err)
+	firstPartyIDs := []string{"yingce-short-drama-workflow", "hotel-promo-copywriter"}
+	for _, id := range firstPartyIDs {
+		firstParty, err := svc.repo.Skill(id)
+		if err != nil || firstParty.SourceType != "builtin" {
+			t.Fatalf("first-party workflow: %#v %v", firstParty, err)
+		}
 	}
 	admin, err := svc.repo.User("owner")
 	if err != nil {
@@ -65,10 +68,11 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 		t.Fatal(err)
 	}
 	var versions, active int64
-	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)) {
+	wantVersions := int64(len(entries) - 1 + len(firstPartyIDs))
+	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != wantVersions {
 		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)
 	}
-	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
+	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != wantVersions-1 {
 		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
 	}
 }

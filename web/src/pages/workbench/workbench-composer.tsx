@@ -150,6 +150,7 @@ export function SceneSection({
 
 function slotRequirementText(slot: WorkbenchReferenceSlot) {
     const media = slot.mediaTypes.map(workbenchMediaLabel).join(" / ");
+    if (slot.minCount > 1) return `${media} · 至少 ${slot.minCount} 张`;
     return slot.required || slot.minCount > 0 ? `${media} · 必填` : `${media} · 可选`;
 }
 
@@ -409,7 +410,7 @@ export function ComposerCard({
                 ) : null}
                 {tool && tool.presets.length > 1 ? (
                     <div className="wb-preset-row is-compact" role="group" aria-label="模板变体">
-                        {tool.presets.slice(0, 5).map((item) => (
+                        {tool.presets.map((item) => (
                             <button key={item.id} type="button" className="wb-preset" aria-pressed={preset?.id === item.id} title={item.summary || item.name} onClick={() => onChoosePreset(item)}>
                                 {preset?.id === item.id ? <Check /> : null}
                                 <span>{item.name}</span>
@@ -523,7 +524,7 @@ export function PromptSection({
         >
             {tool?.presets.length ? (
                 <div className="wb-preset-row" role="group" aria-label="场景提示词模板">
-                    {tool.presets.slice(0, 5).map((item) => (
+                    {tool.presets.map((item) => (
                         <button key={item.id} type="button" className="wb-preset" aria-pressed={preset?.id === item.id} title={item.summary || item.name} onClick={() => onChoosePreset(item)}>
                             {preset?.id === item.id ? <Check /> : null}
                             <span>{item.name}</span>

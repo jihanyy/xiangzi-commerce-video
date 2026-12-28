@@ -20,6 +20,9 @@ import (
 //go:embed seed/catalog.json
 var builtinCatalogJSON []byte
 
+//go:embed seed/hotel.json
+var hotelCatalogJSON []byte
+
 type builtinToolSeed struct {
 	Key          string               `json:"key"`
 	Kind         string               `json:"kind"`
@@ -30,6 +33,16 @@ type builtinToolSeed struct {
 	InputTwo     string               `json:"inputTwo"`
 	OptionalMain bool                 `json:"optionalMain"`
 	Styles       []builtinPosterStyle `json:"styles"`
+	Group        string               `json:"group"`
+	MinCount     int                  `json:"minCount"`
+	MaxCount     int                  `json:"maxCount"`
+	Prompt       string               `json:"prompt"`
+	Options      []builtinOption      `json:"options"`
+}
+
+type builtinOption struct {
+	Name   string `json:"name"`
+	Prompt string `json:"prompt"`
 }
 
 type builtinPosterStyle struct {
@@ -38,17 +51,27 @@ type builtinPosterStyle struct {
 	Direction string `json:"direction"`
 }
 
-// EnsureBuiltinCatalog seeds missing records without changing administrator
-// edits, versions, timestamps, or publication state of existing records.
+// EnsureBuiltinCatalog seeds missing records and preserves administrator edits.
 func (s *Service) EnsureBuiltinCatalog() error {
 	tools, presets, err := builtinCatalog()
 	if err != nil {
 		return fmt.Errorf("prepare builtin workbench catalog: %w", err)
 	}
 	return s.repo.Transaction(func(repo *repository.Repository) error {
+		// Earlier catalogs grouped the dining and campaign templates under hotel.
+		moves := map[string][]string{}
 		for index := range tools {
 			if err := repo.CreateWorkbenchToolIfMissing(&tools[index]); err != nil {
 				return fmt.Errorf("seed workbench tool %s: %w", tools[index].ID, err)
+			}
+			switch tools[index].CategoryID {
+			case "dining", "event-marketing":
+				moves[tools[index].CategoryID] = append(moves[tools[index].CategoryID], tools[index].ID)
+			}
+		}
+		for category, ids := range moves {
+			if err := repo.MoveUneditedBuiltinWorkbenchTools(ids, "hotel", category); err != nil {
+				return fmt.Errorf("update workbench category %s: %w", category, err)
 			}
 		}
 		for index := range presets {
@@ -68,6 +91,11 @@ func builtinCatalog() ([]model.WorkbenchTool, []model.WorkbenchPreset, error) {
 	if len(entries) == 0 {
 		return nil, nil, fmt.Errorf("empty catalog")
 	}
+	var hotel []builtinToolSeed
+	if err := json.Unmarshal(hotelCatalogJSON, &hotel); err != nil {
+		return nil, nil, err
+	}
+	entries = append(entries, hotel...)
 	tools := make([]model.WorkbenchTool, 0, len(entries))
 	presets := make([]model.WorkbenchPreset, 0, len(entries)*3)
 	seen := map[string]bool{}
@@ -132,9 +160,19 @@ func builtinToolConfig(entry builtinToolSeed, index int) (json.RawMessage, json.
 		if strings.Contains(name, "视频") {
 			mediaType = KindVideo
 		}
-		contract.Slots = append(contract.Slots, ReferenceSlot{Key: key, Name: name, MediaTypes: []string{mediaType}, ResourceKind: "asset", MinCount: minCount, MaxCount: 4, Required: minCount > 0})
+		maxCount := 4
+		if entry.MaxCount > 0 {
+			maxCount = 1
+			if i == 0 {
+				minCount, maxCount = entry.MinCount, entry.MaxCount
+			}
+		}
+		contract.Slots = append(contract.Slots, ReferenceSlot{Key: key, Name: name, MediaTypes: []string{mediaType}, ResourceKind: "asset", MinCount: minCount, MaxCount: maxCount, Required: minCount > 0})
 	}
 	keywords := []string{entry.Name, entry.CategoryID, entry.Focus}
+	if entry.Group != "" {
+		keywords = append(keywords, entry.Group, "酒店")
+	}
 	if entry.CategoryID == "poster" {
 		if len(entry.Styles) != 3 {
 			return nil, nil, fmt.Errorf("poster %s needs three styles", entry.Key)
@@ -195,6 +233,18 @@ type builtinPromptVariant struct {
 }
 
 func builtinPromptVariants(entry builtinToolSeed) []builtinPromptVariant {
+	if entry.Kind == KindVideo && entry.CategoryID == "hotel" && entry.Prompt == "" {
+		return nil // The user supplies the entire video direction.
+	}
+	if entry.Prompt != "" {
+		variants := []builtinPromptVariant{{"standard", entry.Name, entry.Focus, entry.Prompt, 0}}
+		for i, option := range entry.Options {
+			variants = append(variants, builtinPromptVariant{
+				fmt.Sprintf("option-%d", i+1), option.Name, option.Name, entry.Prompt + "\n" + option.Prompt, i + 1,
+			})
+		}
+		return variants
+	}
 	if entry.CategoryID == "poster" {
 		const copyRule = "保留主体原有标识与标签，不照搬风格参考图中的品牌或文字。新增文字只用用户明确提供的品牌名和海报文案，逐字排印，保留数字、符号和单位。没有文案就留白，不写占位字。不得虚构品牌、卖点、价格、折扣或日期，不加水印。"
 		variants := make([]builtinPromptVariant, 0, len(entry.Styles))

@@ -151,6 +151,8 @@ export function CreationWorkspaceToolbar({
 }
 
 type ComposerProps = {
+    presetSkillLabel?: string;
+    onRemovePresetSkill?: () => void;
     variant: "empty" | "thread";
     mode: CreationMode;
     prompt: string;
@@ -594,6 +596,12 @@ export function CreationComposer(props: ComposerProps) {
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
                     {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
+                    {props.presetSkillLabel && (
+                        <button type="button" className="creation-chat-control" aria-pressed="true" title="点击移除本次技能" onClick={props.onRemovePresetSkill} disabled={interactionBusy}>
+                            <span>{props.presetSkillLabel}</span>
+                            <X aria-hidden />
+                        </button>
+                    )}
                     {referencesSupported && !props.attachments.length ? (
                         <Tooltip title={addReferenceLabel}>
                             <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>

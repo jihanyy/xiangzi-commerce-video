@@ -1,6 +1,9 @@
 package workbench
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,12 +15,21 @@ func TestEnsureBuiltinCatalogPublishesImageAndVideoPresets(t *testing.T) {
 	if err := svc.EnsureBuiltinCatalog(); err != nil {
 		t.Fatal(err)
 	}
+	var hotel []builtinToolSeed
+	if err := json.Unmarshal(hotelCatalogJSON, &hotel); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]int{KindImage: 50, KindVideo: 28}
+	hotelKeys := make(map[string]bool, len(hotel))
+	for _, entry := range hotel {
+		expected[entry.Kind]++
+		hotelKeys[entry.Key] = true
+	}
 	for _, kind := range []string{KindImage, KindVideo} {
 		tools, err := svc.PublicTools(kind)
 		if err != nil {
 			t.Fatal(err)
 		}
-		expected := map[string]int{KindImage: 50, KindVideo: 28}
 		if len(tools) != expected[kind]+1 {
 			t.Fatalf("builtin %s tools=%d, want %d plus the free entry", kind, len(tools), expected[kind])
 		}
@@ -28,7 +40,11 @@ func TestEnsureBuiltinCatalogPublishesImageAndVideoPresets(t *testing.T) {
 				}
 				continue
 			}
-			if len(tool.Presets) != 3 {
+			if hotelKeys[tool.BuiltinCoverKey] {
+				if tool.BuiltinCoverKey == "" {
+					t.Fatalf("missing hotel template or cover: %s", tool.Name)
+				}
+			} else if len(tool.Presets) != 3 {
 				t.Fatalf("tool %s has %d public presets, want 3", tool.ID, len(tool.Presets))
 			}
 			for _, preset := range tool.Presets {
@@ -44,6 +60,97 @@ func TestEnsureBuiltinCatalogPublishesImageAndVideoPresets(t *testing.T) {
 	}
 	if count < 2 {
 		t.Fatalf("tool count=%d", count)
+	}
+}
+
+func TestHotelTemplatesPreservePromptsAndCovers(t *testing.T) {
+	var entries []builtinToolSeed
+	if err := json.Unmarshal(hotelCatalogJSON, &entries); err != nil {
+		t.Fatal(err)
+	}
+	svc, _, _ := newWorkbenchTest(t)
+	if err := svc.EnsureBuiltinCatalog(); err != nil {
+		t.Fatal(err)
+	}
+	tools := make(map[string]ToolView)
+	for _, kind := range []string{KindImage, KindVideo} {
+		list, err := svc.PublicTools(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range list {
+			tools[tool.BuiltinCoverKey] = tool
+		}
+	}
+	for _, entry := range entries {
+		tool := tools[entry.Key]
+		if tool.CategoryID != entry.CategoryID || tool.Kind != entry.Kind {
+			t.Fatalf("invalid hotel category: %s", entry.Key)
+		}
+		if entry.Kind == KindVideo {
+			slots := tool.InputContract.Slots
+			if len(slots) != 1 || slots[0].Name != entry.InputOne || slots[0].MinCount != entry.MinCount || slots[0].MaxCount != entry.MaxCount || len(slots[0].MediaTypes) != 1 || slots[0].MediaTypes[0] != KindImage {
+				t.Fatalf("invalid hotel video references: %s", entry.Key)
+			}
+		}
+		if entry.Kind == KindVideo && entry.Prompt == "" {
+			if len(tool.Presets) != 0 || !tool.InputContract.PromptRequired {
+				t.Fatalf("expected user-written video prompt: %s", entry.Key)
+			}
+		} else if len(tool.Presets) != 1+len(entry.Options) || tool.Presets[0].PromptTemplate != entry.Prompt {
+			t.Fatalf("invalid hotel template: %s", entry.Key)
+		}
+		for i, option := range entry.Options {
+			preset := tool.Presets[i+1]
+			if preset.Name != option.Name || preset.PromptTemplate != entry.Prompt+"\n"+option.Prompt {
+				t.Fatalf("invalid hotel option: %s/%s", entry.Key, option.Name)
+			}
+		}
+		if _, err := os.Stat(filepath.Join("..", "..", "..", "web", "public", "workbench-covers", entry.Key+".webp")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestHotelCategoryMovePreservesAdminEdits(t *testing.T) {
+	svc, db, _ := newWorkbenchTest(t)
+	tools, _, err := builtinCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools {
+		if tool.CategoryID != "dining" && tool.CategoryID != "event-marketing" {
+			continue
+		}
+		previous := tool
+		previous.CategoryID = "hotel"
+		if tool.CategoryID == "event-marketing" {
+			previous.Version = 2
+			previous.UpdatedBy = "admin"
+		}
+		if err := db.Create(&previous).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := svc.EnsureBuiltinCatalog(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tool := range tools {
+		if tool.CategoryID != "dining" && tool.CategoryID != "event-marketing" {
+			continue
+		}
+		got, err := svc.repo.WorkbenchTool(tool.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tool.CategoryID == "dining" && got.CategoryID != "dining" {
+			t.Fatalf("dining template still in %s: %s", got.CategoryID, got.Name)
+		}
+		if tool.CategoryID == "event-marketing" && (got.CategoryID != "hotel" || got.Version != 2 || got.UpdatedBy != "admin") {
+			t.Fatalf("admin category changed: %s", got.Name)
+		}
 	}
 }
 

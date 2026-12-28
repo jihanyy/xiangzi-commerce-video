@@ -37,6 +37,12 @@ func (r *Repository) CreateWorkbenchToolIfMissing(item *model.WorkbenchTool) err
 	return r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(item).Error
 }
 
+func (r *Repository) MoveUneditedBuiltinWorkbenchTools(ids []string, from, to string) error {
+	return r.db.Model(&model.WorkbenchTool{}).
+		Where("id IN ? AND category_id = ? AND version = 1 AND updated_by = ?", ids, from, "").
+		UpdateColumn("category_id", to).Error
+}
+
 func (r *Repository) CreateWorkbenchPresetIfMissing(item *model.WorkbenchPreset) error {
 	return r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(item).Error
 }

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { hotelCopywriterId, hotelSkillReference, restoreHotelChannel } from "../src/pages/create/hotel-marketing-cards";
 
 import type { Skill, SkillPackageFile, SkillPackageFileContent } from "../src/services/api/skills";
 import { createSkillRuntime, reconcileSkillSelection, resolveSkillMentions } from "../src/services/skill-runtime";
@@ -54,6 +56,33 @@ function file(path: string, content: string, kind: SkillPackageFile["kind"] = "m
 }
 
 describe("skill runtime", () => {
+    test("创作预设直接使用酒店技能，无需安装或输入 @，普通文本不加载技能", async () => {
+        const entry = readFileSync(new URL("../../backend/builtin/hotel-promo-copywriter/SKILL.md", import.meta.url), "utf8");
+        const preset = skill({ skillId: hotelCopywriterId, skillName: "推广文案生成器", sourceType: "builtin", isPrivate: false, isAdded: false, isOwner: false });
+        const reads: string[] = [];
+        const runtime = createSkillRuntime({
+            getSkill: async () => ({ skill: preset }),
+            getFile: async (id, path) => {
+                reads.push(id);
+                return { file: file(path, entry) };
+            },
+            listFiles: async () => ({ files: [] }),
+        });
+        const request = { profile: "creation" as const, prompt: "帮我写一条酒店朋友圈文案。", skills: [], selectedSkillIds: [] };
+        const ordinary = await runtime.prepare(request);
+        expect(ordinary.prompt).toBe(request.prompt);
+        expect(reads).toEqual([]);
+        const selected = await runtime.prepare({ ...request, presetSkillId: hotelCopywriterId });
+        expect(selected.metadata.skillIds).toEqual([hotelCopywriterId]);
+        expect(selected.prompt).toContain(entry);
+        expect(reads).toEqual([hotelCopywriterId]);
+        expect(restoreHotelChannel([hotelSkillReference("朋友圈")])).toBe("朋友圈");
+        expect(restoreHotelChannel([])).toBeUndefined();
+        preset.status = 0;
+        await expect(runtime.prepare({ ...request, presetSkillId: hotelCopywriterId })).rejects.toThrow("该预设技能暂不可用");
+        expect(reads).toEqual([hotelCopywriterId]);
+    });
+
     test("技能引用解析由统一规则同时支持稳定 token 和自然提及", () => {
         const director = skill();
         const storyboard = skill({ skillId: "storyboard", skillName: "小说转分镜" });
@@ -66,13 +95,7 @@ describe("skill runtime", () => {
     });
 
     test("普通生成只加载入口和与当前任务最相关的直接引用文本", async () => {
-        const entry = [
-            "# AI导演",
-            "视频提示词读取 `references/prompt_templates.md`。",
-            "角色资产读取 [角色规则](references/character_assets.md)。",
-            "维护脚本见 `scripts/audit_skill.py`。",
-            "项目模板见 `assets/project-ledger-template.md`。",
-        ].join("\n");
+        const entry = ["# AI导演", "视频提示词读取 `references/prompt_templates.md`。", "角色资产读取 [角色规则](references/character_assets.md)。", "维护脚本见 `scripts/audit_skill.py`。", "项目模板见 `assets/project-ledger-template.md`。"].join("\n");
         const files: SkillPackageFile[] = [
             file("SKILL.md", entry).file,
             file("references/prompt_templates.md", "视频提示词模板正文").file,
