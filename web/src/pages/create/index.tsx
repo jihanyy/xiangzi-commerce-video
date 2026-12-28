@@ -95,6 +95,7 @@ import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
 import { CreationAgentEntry } from "./creation-agent-entry";
+import { HotelMarketingCards, hotelCopywriterId, hotelSkillReference, isHotelPreset, restoreHotelChannel, type HotelChannel } from "./hotel-marketing-cards";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
@@ -192,6 +193,7 @@ export default function CreatePage() {
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
+    const [hotelChannel, setHotelChannel] = useState<HotelChannel>();
     const [attachments, setAttachments] = useState<CreationAttachment[]>([]);
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
@@ -347,6 +349,10 @@ export default function CreatePage() {
         [addedSkills, attachments, draftReferences, canUseSkills],
     );
     const isEmpty = !activeConversation?.messages.length;
+
+    useEffect(() => {
+        if (!prompt.trim() || mode !== "text" || agentMode) setHotelChannel(undefined);
+    }, [prompt, mode, agentMode]);
 
     // 空首页从顶部开始；有消息的对话由跟随消息逻辑管理滚动。
     useLayoutEffect(() => {
@@ -1116,12 +1122,15 @@ export default function CreatePage() {
         }
         let skillExecution: Awaited<ReturnType<typeof runtime.skillRuntime.prepare>>;
         try {
+            const taskPrompt = expandCreationPrompt(text, references, attachments);
             skillExecution = await runtime.skillRuntime.prepare({
                 profile: "creation",
-                prompt: expandCreationPrompt(text, references, attachments),
+                prompt: hotelChannel ? `${taskPrompt}\n\n本次只输出${hotelChannel}渠道的文案，其他渠道的文案无需生成。` : taskPrompt,
+                presetSkillId: hotelChannel ? hotelCopywriterId : undefined,
                 skills: skillReferences,
                 selectedSkillIds: skillReferences.map((skill) => skill.skillId),
             });
+            if (hotelChannel && !skillExecution.metadata.skillIds?.includes(hotelCopywriterId)) throw new Error("推广文案生成器暂不可用");
         } catch (error) {
             toast.error(error instanceof Error ? error.message : t("create.page.skillContextFailed"));
             releaseRetryLock();
@@ -1131,7 +1140,8 @@ export default function CreatePage() {
         const expandedPrompt = skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
         followLatestMessageRef.current = true;
-        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings });
+        const messageReferences = hotelChannel ? [...references, hotelSkillReference(hotelChannel)] : references;
+        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references: messageReferences, settings });
         const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
         const originConversationId = activeConversation.id;
         const updateOriginAssistant = (updater: (item: CreationMessage) => CreationMessage) => updateConversationMessage(originConversationId, assistantMessage.id, updater);
@@ -1532,8 +1542,9 @@ export default function CreatePage() {
         const nextSettings = item.settings;
         selectMode(nextMode);
         setPrompt(item.content);
+        setHotelChannel(restoreHotelChannel(item.references));
         setAttachments(item.attachments ? [...item.attachments] : []);
-        setDraftReferences(item.references ? [...item.references] : []);
+        setDraftReferences(item.references?.filter((ref) => !ref.id.startsWith(`preset:${hotelCopywriterId}:`)) ?? []);
         if (item.model) updateConfig(nextMode === "text" ? "textModel" : nextMode === "image" ? "imageModel" : "videoModel", item.model);
         if (!nextSettings) return;
         setRatio(nextSettings.ratio);
@@ -1656,14 +1667,34 @@ export default function CreatePage() {
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
         setAgentMode(false);
+        setHotelChannel(undefined);
         selectMode(nextMode);
         setPrompt(nextPrompt);
         threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
         window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
     };
+    const selectHotelPrompt = (preset: string, channel?: HotelChannel) => {
+        const apply = () => {
+            startPrompt("text", preset);
+            setHotelChannel(channel);
+        };
+        if (prompt.trim() && !isHotelPreset(prompt)) {
+            modal.confirm({
+                title: "替换当前草稿？",
+                content: "使用这个酒店营销预设会替换输入框里的文字。",
+                okText: "替换",
+                cancelText: "保留草稿",
+                onOk: apply,
+            });
+        } else {
+            apply();
+        }
+    };
 
     const composerProps = {
         mode,
+        presetSkillLabel: hotelChannel ? hotelSkillReference(hotelChannel).label : undefined,
+        onRemovePresetSkill: () => setHotelChannel(undefined),
         prompt,
         setPrompt,
         busy,
@@ -1817,6 +1848,7 @@ export default function CreatePage() {
                                     </CreationModeCard>
                                 </div>
                             </section>
+                            {!workspaceTeamId && <HotelMarketingCards onSelect={selectHotelPrompt} disabled={busy || !conversationStorageReady || referenceReplacementBusy || referenceDropBusy} />}
                             {!workspaceTeamId && <CreationStudioNav />}
                             {!workspaceTeamId && <VideoToolShortcuts />}
                             {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
@@ -1897,6 +1929,7 @@ export default function CreatePage() {
                                                 openingCanvas={openingCanvas}
                                                 onEditUserMessage={(text) => {
                                                     setPrompt(text);
+                                                    setHotelChannel(restoreHotelChannel(item.references));
                                                     window.requestAnimationFrame(() => composerFocusRef.current?.focus());
                                                 }}
                                             />

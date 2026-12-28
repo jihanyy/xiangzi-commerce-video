@@ -12,6 +12,10 @@ import { WorkbenchTemplateCover } from "./workbench-template-cover";
 
 export function sceneRequirement(tool: WorkbenchTool) {
     const required = tool.inputContract?.slots.filter((slot) => slot.required || slot.minCount > 0) || [];
+    if (tool.kind === "video" && required.length === 1 && required[0].mediaTypes[0] === "image" && required[0].maxCount > required[0].minCount) {
+        const { name, minCount, maxCount } = required[0];
+        return `需添加 ${minCount}–${maxCount} 张${name}`;
+    }
     if (required.length) return `需添加 ${required.map((slot) => `${slot.name}${slot.minCount > 1 ? ` ×${slot.minCount}` : ""}`).join("、")}`;
     if (tool.inputContract?.slots.length) return "素材可选";
     return "只需描述";
