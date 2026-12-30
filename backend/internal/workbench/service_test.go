@@ -80,6 +80,55 @@ func TestWorkbenchAdminCRUDAuditsAndPublishesSafeDirectory(t *testing.T) {
 	}
 }
 
+func TestWorkbenchDraftIsolationAndArchive(t *testing.T) {
+	s, _, _ := newWorkbenchTest(t)
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	input := ToolInput{Kind: KindImage, CategoryID: "hotel", Name: "客房", Enabled: true}
+	tool, err := s.CreateTool(admin, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedVersion = tool.Version
+	input.SaveDraft = true
+	input.Name = "客房新版本"
+	input.Presets = &[]ToolPresetInput{{PresetInput: PresetInput{Name: "室内", PromptTemplate: "调整灯光", Enabled: true}}}
+	saved, err := s.UpdateTool(admin, tool.ID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := s.PublicTools(KindImage)
+	if err != nil || len(public) != 1 || public[0].Name != tool.Name || public[0].Draft != nil || len(public[0].Presets) != 0 {
+		t.Fatalf("draft exposed: %v", err)
+	}
+	private, err := s.AdminTools(admin, KindImage)
+	if err != nil || len(private) != 1 || private[0].Draft == nil || private[0].Draft.Name != input.Name {
+		t.Fatalf("draft missing: %v", err)
+	}
+	input.SaveDraft = false
+	if _, err := s.UpdateTool(admin, tool.ID, input); err == nil {
+		t.Fatal("stale edit succeeded")
+	}
+	input.ExpectedVersion = saved.Version
+	published, err := s.UpdateTool(admin, tool.ID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err = s.PublicTools(KindImage)
+	if err != nil || len(public) != 1 || public[0].Name != input.Name || len(public[0].Presets) != 1 {
+		t.Fatalf("publish failed: %v", err)
+	}
+	if err := s.ArchiveTool(admin, tool.ID, published.Version); err != nil {
+		t.Fatal(err)
+	}
+	public, err = s.PublicTools(KindImage)
+	if err != nil || len(public) != 0 {
+		t.Fatalf("archived card still visible: %v", err)
+	}
+	if err := s.SetToolEnabled(admin, tool.ID, true); err == nil {
+		t.Fatal("archived card reopened")
+	}
+}
+
 func TestWorkbenchRejectsNonAdminResourcesAndInvalidPresetParent(t *testing.T) {
 	s, db, _ := newWorkbenchTest(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}

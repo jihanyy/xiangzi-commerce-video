@@ -20,8 +20,20 @@ func VideoToolAssetTitle(operation string) string {
 	return ""
 }
 
+// HotelExport records only dimensions and format of a local download.
+type HotelExport struct {
+	ID        string    `json:"id" gorm:"primaryKey;size:36"`
+	Style     string    `json:"style" gorm:"size:16"`
+	Format    string    `json:"format" gorm:"size:8"`
+	Height    int       `json:"height"`
+	Bytes     int       `json:"bytes"`
+	CreatedAt time.Time `json:"createdAt" gorm:"index"`
+}
+
 // WorkbenchTool is an administrator-managed public generation entry.
 type WorkbenchTool struct {
+	DraftJSON       string    `json:"-" gorm:"type:text"`
+	Archived        bool      `json:"-" gorm:"not null;default:false"`
 	ID              string    `json:"id" gorm:"primaryKey;size:36"`
 	Kind            string    `json:"kind" gorm:"size:16;index:idx_workbench_tools_kind_enabled_sort,priority:1"`
 	CategoryID      string    `json:"categoryId" gorm:"size:64;index"`

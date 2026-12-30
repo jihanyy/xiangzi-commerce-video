@@ -184,6 +184,9 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 		if media != nil {
 			state.MediaTaskID = task.ID
 			state.Generations++
+			if media.Args.Mode == "image" {
+				state.ImageGenerations++
+			}
 			state.VideoSeconds += media.Args.Duration
 			toolName := "generate_media"
 			if state.CallIndex >= 0 && state.CallIndex < len(state.Calls) && state.Calls[state.CallIndex].Function.Name != "" {

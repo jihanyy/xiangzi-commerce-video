@@ -64,6 +64,21 @@ func cloudAgentHandleMCPCall(_ *repository.Repository, userID string, state *clo
 	if svc == nil {
 		return nil, BadAuthRequest("MCP 服务不可用")
 	}
+	if limit := state.Request.AdminMaxSearches; limit != nil {
+		connection, err := mcpintegration.AuthorizeCall(svc.repo, userID, args)
+		if err != nil {
+			return nil, err
+		}
+		if connection.TemplateID == "builtin-exa" {
+			count, err := svc.repo.AgentExaCalls(userID, state.RuntimeRunID)
+			if err != nil {
+				return nil, err
+			}
+			if count >= int64(*limit) {
+				return nil, Forbidden("已达到本轮联网检索次数上限")
+			}
+		}
+	}
 	return svc.mcpDomain().Call(context.Background(), userID, state.RuntimeRunID, call.ID, args, func(run *model.CloudAgentExecution) error {
 		// The caller's snapshot may predate cancellation or a new approval. Check
 		// the locked durable checkpoint immediately before claiming external IO.

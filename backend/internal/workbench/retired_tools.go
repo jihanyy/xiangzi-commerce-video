@@ -46,7 +46,7 @@ func (s *Service) editableTool(id string) (*model.WorkbenchTool, error) {
 	if err != nil {
 		return nil, err
 	}
-	if isRetiredWorkbenchTool(*item) {
+	if item.Archived || isRetiredWorkbenchTool(*item) {
 		return nil, kernel.BadAuthRequest("该工作台工具已移除")
 	}
 	return item, nil

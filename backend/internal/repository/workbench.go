@@ -7,9 +7,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+func (r *Repository) RecordHotelExport(item *model.HotelExport) error { return r.db.Create(item).Error }
+func (r *Repository) HotelExports() ([]model.HotelExport, error) {
+	var items []model.HotelExport
+	err := r.db.Order("created_at DESC,id DESC").Limit(50).Find(&items).Error
+	return items, err
+}
+
 func (r *Repository) WorkbenchTools(kind string, enabledOnly bool) ([]model.WorkbenchTool, error) {
 	var items []model.WorkbenchTool
-	query := r.db.Model(&model.WorkbenchTool{})
+	query := r.db.Model(&model.WorkbenchTool{}).Where("archived = ?", false)
 	if kind != "" {
 		query = query.Where("kind = ?", kind)
 	}
@@ -31,7 +38,20 @@ func (r *Repository) WorkbenchTool(id string) (*model.WorkbenchTool, error) {
 func (r *Repository) CreateWorkbenchTool(item *model.WorkbenchTool) error {
 	return r.db.Create(item).Error
 }
-func (r *Repository) SaveWorkbenchTool(item *model.WorkbenchTool) error { return r.db.Save(item).Error }
+func (r *Repository) SaveWorkbenchTool(item *model.WorkbenchTool) error {
+	return saveWorkbenchToolVersion(r.db, item)
+}
+
+func saveWorkbenchToolVersion(db *gorm.DB, item *model.WorkbenchTool) error {
+	result := db.Model(&model.WorkbenchTool{}).Where("id = ? AND version = ? AND archived = ?", item.ID, item.Version-1, false).Select("*").Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
 
 func (r *Repository) CreateWorkbenchToolIfMissing(item *model.WorkbenchTool) error {
 	return r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(item).Error
@@ -53,7 +73,7 @@ func (r *Repository) SaveWorkbenchToolWithPresets(item *model.WorkbenchTool, pre
 		if create {
 			err = tx.Create(item).Error
 		} else {
-			err = tx.Save(item).Error
+			err = saveWorkbenchToolVersion(tx, item)
 		}
 		if err != nil || presets == nil {
 			return err

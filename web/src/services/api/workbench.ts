@@ -46,6 +46,11 @@ export type WorkbenchResultExample = {
 };
 
 export type WorkbenchTool = {
+    version?: number;
+    draft?: WorkbenchTool;
+    boundModelId?: string;
+    singleOutput?: boolean;
+    disclaimer?: string;
     freeCreation?: boolean;
     builtinCoverKey?: string;
     id: string;
@@ -179,12 +184,21 @@ export function normalizeWorkbenchGuide(guide?: WorkbenchTool["guide"]) {
 
 export type SaveAdminWorkbenchToolInput = Pick<WorkbenchTool, "kind" | "categoryId" | "name" | "subtitle" | "description" | "sortOrder" | "enabled"> & {
     id?: string;
+    saveDraft?: boolean;
+    expectedVersion?: number;
+    boundModelId?: string;
+    singleOutput?: boolean;
+    disclaimer?: string;
     iconResourceId?: string;
     coverResourceId?: string;
     capability?: Record<string, unknown>;
     guide?: Record<string, unknown>;
     presets?: WorkbenchPromptPreset[];
 };
+
+export function removeAdminWorkbenchTool(tool: WorkbenchTool) {
+    return http.post(`/admin/workbench/tools/${encodeURIComponent(tool.id)}/archive`, { version: tool.version });
+}
 
 export function saveAdminWorkbenchTool(input: SaveAdminWorkbenchToolInput) {
     const { id, capability = {}, guide = {}, presets, ...tool } = input;

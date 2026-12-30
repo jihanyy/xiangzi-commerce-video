@@ -833,6 +833,9 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 	batch := state.MediaBatch
 	item := batch.Items[index]
 	budget := state.Request.Budget
+	if limit := state.Request.AdminMaxImages; batch.Mode == "image" && limit != nil && state.ImageGenerations >= *limit {
+		return s.markCloudAgentMediaBatchItemFailed(run, state, index, "已达到本轮生图上限，未提交")
+	}
 	if budget.MaxGenerationTasks > 0 && state.Generations >= budget.MaxGenerationTasks {
 		return s.markCloudAgentMediaBatchItemFailed(run, state, index, "已达到本轮媒体生成次数上限，未提交")
 	}
@@ -938,6 +941,9 @@ func (s *Service) submitCloudAgentMediaBatchItem(run *model.CloudAgentExecution,
 		}
 		state.TaskIDs = append(state.TaskIDs, task.ID)
 		state.Generations++
+		if plan.Args.Mode == "image" {
+			state.ImageGenerations++
+		}
 		state.VideoSeconds += plan.Args.Duration
 		entry := &state.MediaBatch.Items[index]
 		entry.Status, entry.Error = cloudAgentMediaBatchItemSubmitted, ""

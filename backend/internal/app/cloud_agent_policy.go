@@ -124,6 +124,10 @@ func compileCloudAgentPolicies(req CloudAgentRequest, agentName string, canvasSu
 	}
 	var b strings.Builder
 	b.WriteString(system.Text)
+	if req.AssistantPrompt != "" {
+		b.WriteString("\n\n管理员补充指引：\n")
+		b.WriteString(req.AssistantPrompt)
+	}
 	b.WriteString("\n\n")
 	b.WriteString(cloudAgentCapabilityGuide())
 	// Behavior belongs to versioned policies; the compiler only projects facts.

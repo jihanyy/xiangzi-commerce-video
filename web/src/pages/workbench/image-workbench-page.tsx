@@ -312,7 +312,7 @@ export function WorkbenchPage({ kind, initialDraft, onDraftChange }: { kind: Wor
     const capability = kind;
     const configuredModel = kind === "image" ? config.imageModel || config.model : config.videoModel || config.model;
     // 与创作页同一份可选目录。系统渠道模型通常没有 logicalModelId，不能据此滤成空列表。
-    const models = useMemo(() => selectableModelsByCapability(config, capability), [capability, config]);
+    const models = useMemo(() => selectableModelsByCapability(config, capability).filter((model) => !tool?.boundModelId || logicalModelIDForConfig({ ...config, model }) === tool.boundModelId), [capability, config, tool?.boundModelId]);
     const selectedModel = models.includes(configuredModel) ? configuredModel : models[0] || "";
     const profile = useMemo(() => modelCapabilityConfigFor(config, selectedModel), [config, selectedModel]);
     const imageProfile = profile.image;
@@ -322,7 +322,7 @@ export function WorkbenchPage({ kind, initialDraft, onDraftChange }: { kind: Wor
     const commerce = tool ? isCommerceWorkbenchTool(tool) : commerceEntry;
     const hasReferenceImage = references.some((reference) => reference.kind === "image");
     const maxOutputsPerTask = kind === "image" ? Math.max(1, imageProfile?.maxOutputs || 1) : 1;
-    const batchLimit = workbenchBatchLimit(kind, maxOutputsPerTask, activeTaskLimit);
+    const batchLimit = tool?.singleOutput ? 1 : workbenchBatchLimit(kind, maxOutputsPerTask, activeTaskLimit);
     const requestedCount = Math.min(batchLimit, Math.max(1, Math.floor(count) || 1));
     const plan = useMemo(() => planWorkbenchBatch(kind, requestedCount, maxOutputsPerTask), [kind, maxOutputsPerTask, requestedCount]);
     const promptMaxChars = kind === "image" ? imageProfile?.references.promptMaxChars || 32000 : videoProfile?.references.promptMaxChars || 8000;
@@ -1856,6 +1856,7 @@ export function WorkbenchPage({ kind, initialDraft, onDraftChange }: { kind: Wor
         <ModelPicker
             config={config}
             value={selectedModel}
+            modelFilter={(item) => models.includes(item)}
             capability={capability}
             requirements={pickerRequirements}
             variant="creation"
@@ -1947,6 +1948,7 @@ export function WorkbenchPage({ kind, initialDraft, onDraftChange }: { kind: Wor
                     </header>
 
                     <div className="wb-composer-body">
+                        {tool?.disclaimer && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{tool.disclaimer}</p>}
                         <ComposerCard
                             kind={kind}
                             tool={tool}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	agenttool "yingce/backend/internal/agent/tool"
 )
@@ -86,6 +87,9 @@ func compileCloudAgentTools(req CloudAgentRequest, includeProfileTool bool) []ma
 	definitions := cloudAgentRegistry().Definitions(cloudAgentToolScope(req, includeProfileTool))
 	tools := make([]map[string]any, 0, len(definitions))
 	for _, definition := range definitions {
+		if slices.Contains(req.DisabledTools, definition.Name) {
+			continue
+		}
 		var parameters map[string]any
 		if err := json.Unmarshal(definition.Parameters, &parameters); err != nil {
 			panic(err)
@@ -501,5 +505,5 @@ func cloudAgentPatchSchema() map[string]any {
 
 func cloudAgentToolAllowed(req CloudAgentRequest, name string) bool {
 	policy, known := agenttool.Get(name)
-	return known && policy.Allowed(cloudAgentToolScope(req, true))
+	return known && !slices.Contains(req.DisabledTools, name) && policy.Allowed(cloudAgentToolScope(req, true))
 }

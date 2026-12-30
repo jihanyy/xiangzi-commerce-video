@@ -176,6 +176,10 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		return nil, err
 	}
 	input.Prompt = resolved
+	input.Prompt, err = s.hotelPrompt(input)
+	if err != nil {
+		return nil, err
+	}
 	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
 	config, err := s.resolveProviderConfig(input.Config, &task)
 	if err != nil {

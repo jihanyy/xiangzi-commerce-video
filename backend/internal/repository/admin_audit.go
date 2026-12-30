@@ -125,6 +125,18 @@ func (r *Repository) AdminUserCounts(userID string) (AdminUserCounts, error) {
 	return counts, nil
 }
 
+func (r *Repository) HotelRuns(module string) ([]model.Task, error) {
+	var tasks []model.Task
+	query := r.db.Model(&model.Task{}).Select("id", "user_id", "status", "model", "created_at", "completed_at")
+	if module == "assistant" {
+		query = query.Where("operation = ?", "cloud_agent")
+	} else {
+		query = query.Where("type = ? AND input_json LIKE ?", "canvas_text", `%"source":"ota"%`)
+	}
+	err := query.Order("created_at DESC, id DESC").Limit(50).Find(&tasks).Error
+	return tasks, err
+}
+
 func (r *Repository) AdminUserTasks(userID string, limit int, offset int) ([]model.Task, int64, error) {
 	query := r.db.Model(&model.Task{}).Where("user_id = ?", userID)
 	var total int64

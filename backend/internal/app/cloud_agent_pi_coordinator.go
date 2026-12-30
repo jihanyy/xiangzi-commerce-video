@@ -303,6 +303,14 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 	if err != nil {
 		return fmt.Errorf("decode state: %w", err)
 	}
+	if minutes := runtimeState.Request.AdminMaxMinutes; minutes > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, run.CreatedAt.Add(time.Duration(minutes)*time.Minute))
+		defer cancel()
+		if ctx.Err() != nil {
+			return BadAuthRequest("已超过本轮助手执行时长")
+		}
+	}
 
 	if err := s.RequireSkillAccess(userID); err != nil {
 		return err

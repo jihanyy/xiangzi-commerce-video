@@ -246,6 +246,13 @@ func (r *Repository) MCPExecution(id, userID string) (*model.MCPToolExecution, e
 	return &row, err
 }
 
+func (r *Repository) AgentExaCalls(userID, runID string) (int64, error) {
+	var count int64
+	exa := r.db.Model(&model.MCPConnection{}).Select("id").Where("template_id = ?", "builtin-exa")
+	err := r.db.Model(&model.MCPToolExecution{}).Where("user_id = ? AND run_id = ? AND connection_id IN (?)", userID, runID, exa).Count(&count).Error
+	return count, err
+}
+
 func (r *Repository) HasUncertainMCPExecution(userID, runID, fingerprint, exceptID string) (bool, error) {
 	var count int64
 	err := r.db.Model(&model.MCPToolExecution{}).

@@ -733,6 +733,9 @@ func (s *Service) finishCloudAgentPiModelStep(userID, runID, taskID, text string
 			if len(callBatches) > 0 {
 				fresh.Canonical.ToolChoice = "auto"
 				fresh.Calls = append([]cloudAgentCall(nil), calls...)
+				if err := fresh.reserveHotelToolCalls(len(calls)); err != nil {
+					return err
+				}
 				fresh.CallIndex = 0
 				fresh.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(calls)
 			}
@@ -794,6 +797,9 @@ func (s *Service) finishCloudAgentPiModelStepWithInvalidCalls(userID, runID, tas
 			}
 			fresh.Canonical.ToolChoice = "auto"
 			fresh.Calls = valid
+			if err := fresh.reserveHotelToolCalls(len(valid)); err != nil {
+				return err
+			}
 			fresh.CallIndex = 0
 			fresh.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(valid)
 			if text != "" {

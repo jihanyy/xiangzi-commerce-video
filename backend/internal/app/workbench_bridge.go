@@ -99,6 +99,9 @@ func (s *Service) UpdateWorkbenchTool(actor *model.User, id string, req Workbenc
 func (s *Service) SetWorkbenchToolEnabled(actor *model.User, id string, enabled bool) error {
 	return s.workbenchDomain().SetToolEnabled(actor, id, enabled)
 }
+func (s *Service) ArchiveWorkbenchTool(actor *model.User, id string, version int) error {
+	return s.workbenchDomain().ArchiveTool(actor, id, version)
+}
 func (s *Service) CreateWorkbenchPreset(actor *model.User, req WorkbenchPresetInput) (*WorkbenchPresetView, error) {
 	return s.workbenchDomain().CreatePreset(actor, req)
 }

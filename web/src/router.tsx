@@ -58,6 +58,7 @@ const ArkPrivateAssetsSettingsPage = lazyAdminPage(() => import("@/pages/admin/s
 const ResponseInterceptionSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/response-interception-settings-page"));
 const ThirdPartySettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/libtv-settings-page"));
 const WorkbenchToolsPage = lazyAdminPage(() => import("@/pages/admin/workbench-tools/workbench-tools-page"));
+const HotelOperationsPage = lazyAdminPage(() => import("@/pages/admin/hotel-operations"));
 const PoseLibraryAdminPage = lazyAdminPage(() => import("@/pages/admin/pose-library/pose-library-page"));
 const SystemUpdatePage = lazyAdminPage(() => import("@/pages/admin/settings/system-update-page"));
 const SystemPerformancePage = lazyAdminPage(() => import("@/pages/admin/settings/system-performance-page"));
@@ -75,6 +76,7 @@ const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
+const OtaPage = workspaceRoutePages.ota;
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const MediaParsePage = lazy(() => import("@/pages/workbench/media-parse-page"));
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
@@ -183,6 +185,7 @@ const routes: RouteObject[] = [
                 ),
             },
             { path: "/ecommerce", element: <RequireAuth>{deferred(<EcommercePage />)}</RequireAuth> },
+            { path: "/ota", element: <RequireAuth>{deferred(<OtaPage />)}</RequireAuth> },
             {
                 path: "/toolbox/image",
                 element: (
@@ -360,6 +363,7 @@ const routes: RouteObject[] = [
                     { path: "official-asset-recommendations", element: <AdminOfficialAssetRecommendationsPage /> },
                     { path: "mcp", element: <AdminMCPPage /> },
                     { path: "workbench-tools", element: <WorkbenchToolsPage /> },
+                    { path: "hotel-operations", element: <HotelOperationsPage /> },
                     { path: "pose-library", element: <PoseLibraryAdminPage /> },
                     { path: "skills", element: <AdminSkillsPage /> },
                     { path: "skills/:skillId/edit", element: <AdminSkillWorkbenchPage /> },
