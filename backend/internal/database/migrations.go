@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 128
+const CurrentSchemaVersion int64 = 130
 
 const workbenchHistoryMigrationName = "workbench_history_deletion"
 const workbenchHistoryMigrationChecksum = "sha256:workbench-history-deletion-v122"
@@ -480,6 +480,20 @@ var schemaMigrations = []migration{
 	}},
 	{version: 127, name: workbenchHistoryMigrationName, checksum: workbenchHistoryMigrationChecksum, apply: migrateWorkbenchHistoryDeletion},
 	{version: 128, name: "video_tool_asset_titles", checksum: "sha256:video-tool-asset-titles-v128", apply: migrateVideoToolAssetTitles},
+	{version: 129, name: "workbench_tool_drafts", checksum: "sha256:workbench-tool-drafts-v129", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.WorkbenchTool{}) {
+			return nil
+		}
+		for _, field := range []string{"DraftJSON", "Archived"} {
+			if !tx.Migrator().HasColumn(&model.WorkbenchTool{}, field) {
+				if err := tx.Migrator().AddColumn(&model.WorkbenchTool{}, field); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}},
+	{version: 130, name: "hotel_exports", checksum: "sha256:hotel-exports-v130", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.HotelExport{}) }},
 }
 
 func migrateWorkbenchHistoryDeletion(tx *gorm.DB) error {

@@ -1,3 +1,4 @@
+import { useHotelOperations } from "@/services/api/hotel-operations";
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -95,7 +96,7 @@ import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
 import { CreationAgentEntry } from "./creation-agent-entry";
-import { HotelMarketingCards, hotelCopywriterId, hotelSkillReference, isHotelPreset, restoreHotelChannel, type HotelChannel } from "./hotel-marketing-cards";
+import { HotelMarketingCards, hotelCopywriterId, hotelSkillReference, restoreHotelChannel, type HotelChannel } from "./hotel-marketing-cards";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
@@ -147,6 +148,7 @@ function writeComposerPref(key: string, value: boolean) {
 }
 
 export default function CreatePage() {
+    const hotelCards = useHotelOperations().list("starter");
     const { t } = useTranslation();
     const [agentMode, setAgentMode] = useState(false);
     const { message: toast, modal } = App.useApp();
@@ -1678,7 +1680,7 @@ export default function CreatePage() {
             startPrompt("text", preset);
             setHotelChannel(channel);
         };
-        if (prompt.trim() && !isHotelPreset(prompt)) {
+        if (prompt.trim() && !hotelCards.some((item) => item.prompt === prompt)) {
             modal.confirm({
                 title: "替换当前草稿？",
                 content: "使用这个酒店营销预设会替换输入框里的文字。",

@@ -1,3 +1,4 @@
+import { useHotelOperations } from "@/services/api/hotel-operations";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { ArrowUpRight, Clapperboard, Layers3, Orbit, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -22,8 +23,11 @@ type AgentWelcomeProps = {
 
 export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, nodeCount, installedSkillCount = null, onChooseSkill, onOpenSkillRecommendations, onDraftPrompt }: AgentWelcomeProps) {
     const { t } = useTranslation();
+    const { list, lookup } = useHotelOperations();
     const canUseSkills = useSkillLibraryAccess();
+    const starters = canUseSkills ? list("starter") : [];
     const suggestRecommendations = canUseSkills && Boolean(onOpenSkillRecommendations) && installedSkillCount !== null && installedSkillCount < RECOMMEND_SKILLS_BELOW;
+    if (!lookup("assistant")?.enabled) return <p role="status">智能助手已停用</p>;
     if (dramaPageLabel || workspacePageLabel) {
         const shortcuts = dramaPageLabel
             ? dramaAgentShortcuts
@@ -100,6 +104,20 @@ export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, n
                     <ArrowUpRight className="agent-welcome-arrow" aria-hidden="true" />
                 </button>
             </div>
+            {starters.length > 0 && (
+                <details className="agent-welcome-starters">
+                    <summary>酒店快捷卡片</summary>
+                    {starters.map((item) => (
+                        <button key={item.id} type="button" onClick={() => onDraftPrompt(item.prompt || "")}>
+                            <span>
+                                <strong>{item.title}</strong>
+                                <small>{item.description}</small>
+                            </span>
+                            <ArrowUpRight className="agent-welcome-arrow" aria-hidden="true" />
+                        </button>
+                    ))}
+                </details>
+            )}
             <p className="agent-welcome-footnote">{t("canvasA.welcome.footnote")}</p>
         </section>
     );

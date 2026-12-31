@@ -26,6 +26,12 @@ const cloudAgentOperation = "cloud_agent"
 // turns reference the previous run, not a mutable in-memory conversation. This
 // reuses transactional billing, worker leases, cancellation and text replay.
 type CloudAgentRequest struct {
+	DisabledTools    []string `json:"disabledTools,omitempty"`
+	AssistantPrompt  string   `json:"assistantPrompt,omitempty"`
+	AdminMaxTools    int      `json:"adminMaxTools,omitempty"`
+	AdminMaxMinutes  int      `json:"adminMaxMinutes,omitempty"`
+	AdminMaxImages   *int     `json:"adminMaxImages,omitempty"`
+	AdminMaxSearches *int     `json:"adminMaxSearches,omitempty"`
 	// PageContext 是当前页面冻结的业务对象身份；镜头工具只允许在这份上下文内读写。
 	PageContext     *CloudAgentPageContext `json:"pageContext,omitempty"`
 	ReasoningMode   string                 `json:"reasoningMode,omitempty"`
@@ -424,6 +430,9 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
 	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
+	req.DisabledTools, req.AssistantPrompt = nil, ""
+	req.AdminMaxTools, req.AdminMaxMinutes, req.AdminMaxImages = 0, 0, nil
+	req.AdminMaxSearches = nil
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
@@ -464,6 +473,23 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
 			return replay, err
 		}
+	}
+	catalog, _, err := s.hotelCatalog()
+	if err != nil {
+		return nil, err
+	}
+	assistant := catalog.published("assistant")
+	if assistant == nil || !assistant.Enabled {
+		return nil, BadAuthRequest("智能助手已停用")
+	}
+	req.DisabledTools, req.AssistantPrompt = assistant.DisabledTools, assistant.Prompt
+	req.AdminMaxTools, req.AdminMaxMinutes, req.AdminMaxImages = assistant.MaxTools, assistant.MaxMinutes, assistant.MaxImages
+	req.AdminMaxSearches = assistant.MaxSearches
+	if assistant.MaxSteps > 0 && (req.Budget.MaxSteps == 0 || req.Budget.MaxSteps > assistant.MaxSteps) {
+		req.Budget.MaxSteps = assistant.MaxSteps
+	}
+	if assistant.MaxTasks > 0 && req.PermissionMode != "read_only" && (req.Budget.MaxGenerationTasks == 0 || req.Budget.MaxGenerationTasks > assistant.MaxTasks) {
+		req.Budget.MaxGenerationTasks = assistant.MaxTasks
 	}
 	var history []providerTextMessage
 	var creativeAnchor cloudAgentCreativeAnchor
@@ -562,6 +588,9 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	skillPool, err := s.cloudAgentBuildSkillPool(userID, req.Prompt, req.PinnedSkillIDs)
 	if err != nil {
 		return nil, err
+	}
+	if assistant.MaxSkills > 0 && len(skillPool.Pinned) > assistant.MaxSkills {
+		return nil, BadAuthRequest("本轮固定技能数量超过管理员设定的上限")
 	}
 	memory, err := s.cloudAgentMemorySnapshotForRun(userID, req.Prompt, parentID)
 	if err != nil {

@@ -1,0 +1,158 @@
+.ota-workspace {
+    max-width: 1160px;
+    margin: auto;
+    color: var(--user-ink);
+    font-size: var(--fs-ui);
+    container-type: inline-size;
+}
+.ota-tabs,
+.ota-buttons,
+.ota-row,
+.ota-thumbnails {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.ota-tabs {
+    border-bottom: 1px solid var(--user-border);
+    gap: 26px;
+    margin-bottom: 20px;
+    overflow-x: auto;
+}
+.ota-tabs button {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    white-space: nowrap;
+    padding: 12px 0;
+    border-bottom: 2px solid transparent;
+    color: var(--user-ink-muted);
+}
+.ota-tabs button[aria-pressed="true"] {
+    color: var(--product-accent-violet);
+    border-bottom-color: currentColor;
+    font-weight: 600;
+}
+.ota-grid {
+    display: grid;
+    grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.1fr);
+    align-items: start;
+    gap: 18px;
+}
+.ota-panel {
+    min-width: 0;
+    padding: 22px;
+    border: 1px solid var(--user-border);
+    background: var(--user-surface);
+    border-radius: var(--r-xl);
+}
+.ota-panel,
+.ota-panel fieldset,
+.ota-section,
+.ota-actions,
+.ota-highlights,
+.ota-photos,
+.ota-advice {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.ota-panel fieldset {
+    min-width: 0;
+}
+.ota-panel label:not(.ant-checkbox-wrapper, .ant-segmented-item) {
+    display: grid;
+    gap: 8px;
+    font-weight: 500;
+}
+.ota-panel h2 {
+    font-size: 18px;
+    font-weight: 600;
+}
+.ota-panel h3 {
+    font-size: 15px;
+    font-weight: 600;
+}
+.ota-panel small {
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+.ota-section,
+.ota-actions,
+.ota-advice {
+    border-top: 1px solid var(--user-border);
+    padding-top: 16px;
+}
+.ota-highlights,
+.ota-photos,
+.ota-actions {
+    gap: 9px;
+}
+.ota-row {
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+.ota-thumbnails {
+    flex-wrap: wrap;
+}
+.ota-thumbnails > div {
+    position: relative;
+}
+.ota-thumbnails img {
+    object-fit: cover;
+    width: 68px;
+    height: 68px;
+    border-radius: var(--r-md);
+}
+.ota-thumbnails button[aria-label] {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    background: var(--user-surface);
+    border-radius: var(--r-full);
+}
+.ota-empty {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    text-align: center;
+    min-height: 345px;
+    color: var(--user-ink-muted);
+    gap: 12px;
+}
+.ota-preview {
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 200px);
+    overflow: auto;
+}
+.ota-canvas canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+.ota-advice strong {
+    display: block;
+}
+.ota-panel pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+@container (max-width: 740px) {
+    .ota-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ota-preview {
+        position: static;
+        max-height: none;
+    }
+    .ota-panel {
+        padding: 16px;
+    }
+    .ota-tabs {
+        gap: 16px;
+    }
+}

@@ -16,13 +16,17 @@ var ErrDatabaseBackupConflict = errors.New("database backup state changed")
 func (r *Repository) BackupSQLDB() (*sql.DB, error) { return r.db.DB() }
 
 func (r *Repository) SaveDatabaseBackupSetting(next *model.SystemSetting, expected string, exists bool) error {
+	return r.CompareAndSwapSystemSetting(next, expected, exists, ErrDatabaseBackupConflict)
+}
+
+func (r *Repository) CompareAndSwapSystemSetting(next *model.SystemSetting, expected string, exists bool, conflict error) error {
 	if !exists {
 		result := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(next)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected != 1 {
-			return ErrDatabaseBackupConflict
+			return conflict
 		}
 		return nil
 	}
@@ -32,7 +36,7 @@ func (r *Repository) SaveDatabaseBackupSetting(next *model.SystemSetting, expect
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
-		return ErrDatabaseBackupConflict
+		return conflict
 	}
 	return nil
 }

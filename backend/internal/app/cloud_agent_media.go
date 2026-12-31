@@ -727,6 +727,9 @@ func validateCloudAgentMediaShape(a cloudAgentMediaArgs, state *cloudAgentRuntim
 }
 
 func validateCloudAgentMediaBudget(a cloudAgentMediaArgs, state *cloudAgentRuntime) error {
+	if limit := state.Request.AdminMaxImages; a.Mode == "image" && limit != nil && state.ImageGenerations >= *limit {
+		return BadAuthRequest("已达到本轮生图上限")
+	}
 	if state.Request.Budget.MaxGenerationTasks > 0 && state.Generations >= state.Request.Budget.MaxGenerationTasks {
 		return BadAuthRequest("已达到本轮媒体生成次数上限")
 	}

@@ -150,6 +150,7 @@ func Models() []any {
 		&model.CanvasSnapshotResource{},
 		&model.CanvasMutationReceipt{},
 		&model.CanvasEditLease{},
+		&model.HotelExport{},
 		&model.WorkbenchTool{},
 		&model.WorkbenchPreset{},
 		&model.PoseLibrarySource{},

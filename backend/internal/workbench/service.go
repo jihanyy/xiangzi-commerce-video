@@ -39,6 +39,11 @@ func New(repo *repository.Repository, admin AdminGate, access ResourceAccessIssu
 }
 
 type ToolInput struct {
+	SaveDraft       bool               `json:"saveDraft,omitempty"`
+	ExpectedVersion int                `json:"expectedVersion,omitempty"`
+	BoundModelID    string             `json:"boundModelId,omitempty"`
+	SingleOutput    bool               `json:"singleOutput,omitempty"`
+	Disclaimer      string             `json:"disclaimer,omitempty"`
 	Kind            string             `json:"kind"`
 	CategoryID      string             `json:"categoryId"`
 	Name            string             `json:"name"`
@@ -70,6 +75,10 @@ type PresetInput struct {
 }
 
 type ToolView struct {
+	Draft               *ToolView         `json:"draft,omitempty"`
+	BoundModelID        string            `json:"boundModelId,omitempty"`
+	SingleOutput        bool              `json:"singleOutput,omitempty"`
+	Disclaimer          string            `json:"disclaimer,omitempty"`
 	FreeCreation        bool              `json:"freeCreation,omitempty"`
 	BuiltinCoverKey     string            `json:"builtinCoverKey,omitempty"`
 	ID                  string            `json:"id"`
@@ -185,6 +194,11 @@ func (s *Service) AdminTools(actor *model.User, kind string) ([]ToolView, error)
 			return nil, err
 		}
 		view := toolView(item, presets)
+		if item.DraftJSON != "" {
+			if err := json.Unmarshal([]byte(item.DraftJSON), &view.Draft); err != nil {
+				return nil, err
+			}
+		}
 		views = append(views, view)
 	}
 	return views, nil
@@ -198,6 +212,9 @@ func (s *Service) CreateTool(actor *model.User, req ToolInput) (*ToolView, error
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateToolModel(req); err != nil {
+		return nil, err
+	}
 	if err := s.validateToolResources(actor.ID, item.IconResourceID, item.CoverResourceID, item.CapabilityJSON, item.GuideJSON); err != nil {
 		return nil, err
 	}
@@ -206,6 +223,12 @@ func (s *Service) CreateTool(actor *model.User, req ToolInput) (*ToolView, error
 	presets, err := s.normalizeToolPresets(actor.ID, item.ID, req.Presets)
 	if err != nil {
 		return nil, err
+	}
+	if req.SaveDraft {
+		if err := setToolDraft(item, item, presets, false); err != nil {
+			return nil, err
+		}
+		item.Enabled = false
 	}
 	if err := s.repo.SaveWorkbenchToolWithPresets(item, presets, true); err != nil {
 		return nil, err
@@ -234,6 +257,12 @@ func (s *Service) UpdateTool(actor *model.User, id string, req ToolInput) (*Tool
 	if item.Kind != before.Kind {
 		return nil, kernel.BadAuthRequest("工具类型创建后不可更改")
 	}
+	if req.ExpectedVersion > 0 && req.ExpectedVersion != before.Version {
+		return nil, kernel.BadAuthRequest("工具已更新，请刷新后重新编辑")
+	}
+	if err := s.validateToolModel(req); err != nil {
+		return nil, err
+	}
 	if err := s.validateToolResources(actor.ID, item.IconResourceID, item.CoverResourceID, item.CapabilityJSON, item.GuideJSON); err != nil {
 		return nil, err
 	}
@@ -243,6 +272,19 @@ func (s *Service) UpdateTool(actor *model.User, id string, req ToolInput) (*Tool
 	if err != nil {
 		return nil, err
 	}
+	if req.SaveDraft {
+		if err := setToolDraft(before, item, presets, true); err != nil {
+			return nil, err
+		}
+		before.Version, before.UpdatedBy, before.UpdatedAt = item.Version, item.UpdatedBy, item.UpdatedAt
+		if err := s.repo.SaveWorkbenchTool(before); err != nil {
+			return nil, err
+		}
+		if err := s.audit(actor, "workbench_tool.draft", id, "保存工作台草稿", map[string]any{"version": before.Version}); err != nil {
+			return nil, err
+		}
+		return s.adminToolView(before)
+	}
 	if err := s.repo.SaveWorkbenchToolWithPresets(item, presets, false); err != nil {
 		return nil, err
 	}
@@ -250,6 +292,46 @@ func (s *Service) UpdateTool(actor *model.User, id string, req ToolInput) (*Tool
 		return nil, err
 	}
 	return s.adminToolView(item)
+}
+
+func setToolDraft(target, edited *model.WorkbenchTool, presets *[]model.WorkbenchPreset, clearNewIDs bool) error {
+	var inputs []model.WorkbenchPreset
+	if presets != nil {
+		inputs = *presets
+	}
+	view := toolView(*edited, inputs)
+	if clearNewIDs {
+		for i := range view.Presets {
+			if view.Presets[i].Version == 1 {
+				view.Presets[i].ID = "draft-" + view.Presets[i].ID
+			}
+		}
+	}
+	data, err := json.Marshal(view)
+	if err != nil {
+		return err
+	}
+	target.DraftJSON = string(data)
+	return nil
+}
+
+func (s *Service) ArchiveTool(actor *model.User, id string, version int) error {
+	if err := s.requireAdmin(actor); err != nil {
+		return err
+	}
+	item, err := s.editableTool(id)
+	if err != nil {
+		return err
+	}
+	if item.Version != version {
+		return kernel.BadAuthRequest("工具已更新，请刷新后重试")
+	}
+	item.Archived, item.Enabled, item.DraftJSON = true, false, ""
+	item.Version, item.UpdatedBy, item.UpdatedAt = item.Version+1, actor.ID, time.Now()
+	if err := s.repo.SaveWorkbenchTool(item); err != nil {
+		return err
+	}
+	return s.audit(actor, "workbench_tool.archive", id, "移除工作台工具", map[string]any{"version": item.Version})
 }
 
 func (s *Service) SetToolEnabled(actor *model.User, id string, enabled bool) error {
@@ -261,6 +343,9 @@ func (s *Service) SetToolEnabled(actor *model.User, id string, enabled bool) err
 		return err
 	}
 	if enabled {
+		if item.DraftJSON != "" {
+			return kernel.BadAuthRequest("请先编辑并发布草稿")
+		}
 		if strings.TrimSpace(item.Name) == "" || !validKind(item.Kind) {
 			return kernel.BadAuthRequest("工具缺少有效名称或类型")
 		}
@@ -439,6 +524,17 @@ func (s *Service) validateToolResources(adminID, iconID, coverID, capabilityJSON
 	return nil
 }
 
+func (s *Service) validateToolModel(req ToolInput) error {
+	if req.BoundModelID == "" {
+		return nil
+	}
+	m, err := s.repo.LogicalModel(req.BoundModelID)
+	if err != nil || m.Capability != req.Kind || !m.Enabled || m.ArchivedAt != nil {
+		return kernel.BadAuthRequest("请选择与工具类型匹配的已启用系统模型")
+	}
+	return nil
+}
+
 func (s *Service) attachToolMedia(view *ToolView) error {
 	if s.access == nil {
 		return nil
@@ -513,6 +609,9 @@ func normalizeTool(req ToolInput) (*model.WorkbenchTool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("guide: %w", err)
 	}
+	if utf8.RuneCountInString(req.Disclaimer) > 2000 {
+		return nil, kernel.BadAuthRequest("声明最多 2000 字")
+	}
 	config, err := parseCatalogConfig(item.CapabilityJSON, item.GuideJSON)
 	if err != nil {
 		return nil, kernel.BadAuthRequest("工具预设结构无效")
@@ -532,6 +631,8 @@ func normalizeTool(req ToolInput) (*model.WorkbenchTool, error) {
 	_ = json.Unmarshal([]byte(item.CapabilityJSON), &capability)
 	_ = json.Unmarshal([]byte(item.GuideJSON), &guide)
 	capability["inputContract"] = config.InputContract
+	capability["boundModelId"], capability["singleOutput"] = strings.TrimSpace(req.BoundModelID), req.SingleOutput
+	guide["disclaimer"] = strings.TrimSpace(req.Disclaimer)
 	capability["searchKeywords"], capability["surfaces"] = config.SearchKeywords, config.Surfaces
 	capability["recommended"], capability["recommendationOrder"] = config.Recommended, config.RecommendationOrder
 	guide["inputHint"], guide["resultExample"] = config.InputHint, config.ResultExample
@@ -598,6 +699,13 @@ func toolView(item model.WorkbenchTool, presets []model.WorkbenchPreset) ToolVie
 		Presets: make([]PresetView, 0, len(presets)),
 	}
 	view.BuiltinCoverKey = builtinCoverForTool(item.ID, item.Kind, config)
+	var options toolOptions
+	var guide struct {
+		Disclaimer string `json:"disclaimer"`
+	}
+	_ = json.Unmarshal(view.Capability, &options)
+	_ = json.Unmarshal(view.Guide, &guide)
+	view.BoundModelID, view.SingleOutput, view.Disclaimer = options.BoundModelID, options.SingleOutput, guide.Disclaimer
 	view.FreeCreation = isFreeCreationID(item.ID)
 	if view.BuiltinCoverKey != "" && view.CoverResourceID == "" {
 		view.CoverURL = "/workbench-covers/" + view.BuiltinCoverKey + ".webp"

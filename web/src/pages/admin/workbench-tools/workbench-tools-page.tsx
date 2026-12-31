@@ -1,3 +1,7 @@
+import { useSearchParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { listAdminLogicalModels } from "@/services/api/logical-models";
+import { removeAdminWorkbenchTool } from "@/services/api/workbench";
 import { createClientUUID } from "@/lib/client-id";
 import { builtinWorkbenchCover, builtinWorkbenchCovers, builtinWorkbenchCoverUrl } from "@/lib/workbench-covers";
 import { App, Button, Form, Input, InputNumber, Select, Switch, Upload } from "antd";
@@ -31,6 +35,10 @@ import {
 import "./workbench-tools.css";
 
 type ToolDraft = {
+    version?: number;
+    boundModelId?: string;
+    singleOutput?: boolean;
+    disclaimer?: string;
     id?: string;
     freeCreation?: boolean;
     kind: WorkbenchKind;
@@ -248,8 +256,10 @@ function SlotEditor({
 }
 
 export default function WorkbenchToolsPage() {
-    const { message } = App.useApp();
-    const [kind, setKind] = useState<WorkbenchKind>("image");
+    const { message, modal } = App.useApp();
+    const [params] = useSearchParams();
+    const [scope, setScope] = useState(params.get("scope") || "");
+    const [kind, setKind] = useState<WorkbenchKind>(params.get("kind") === "video" ? "video" : "image");
     const [panel, setPanel] = useState<"tools" | "video" | "parse">("tools");
     const videoTools = panel === "video";
     const [tools, setTools] = useState<WorkbenchTool[]>([]);
@@ -260,6 +270,7 @@ export default function WorkbenchToolsPage() {
     const [uploadCount, setUploadCount] = useState(0);
     const [draft, setDraft] = useState<ToolDraft>(emptyDraft());
     const [form] = Form.useForm();
+    const models = useQuery({ queryKey: ["admin", "workbench-models"], queryFn: listAdminLogicalModels, enabled: editorOpen && !draft.freeCreation });
     const editorBusy = saving || uploadCount > 0;
     const builtinCover = builtinWorkbenchCover(draft.builtinCoverKey);
     const coverOptions = useMemo(() => builtinWorkbenchCovers.filter((cover) => cover.kind === draft.kind).map((cover) => ({ value: cover.key, label: cover.name })), [draft.kind]);
@@ -278,13 +289,24 @@ export default function WorkbenchToolsPage() {
     useEffect(() => {
         void reload();
     }, [reload]);
-    const visibleTools = useMemo(() => tools.filter((item) => !query.trim() || `${item.name} ${item.subtitle} ${item.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())), [query, tools]);
+    const visibleTools = useMemo(
+        () =>
+            tools
+                .filter((item) => !scope || (scope === "hotel" ? ["hotel", "dining", "event-marketing"].includes(item.categoryId) : item.categoryId === (scope === "hotel-only" ? "hotel" : scope)))
+                .filter((item) => !query.trim() || `${item.name} ${item.subtitle} ${item.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+        [query, tools, scope],
+    );
 
     const openEditor = async (tool?: WorkbenchTool) => {
-        const next = tool ? makeDraft(tool) : emptyDraft(kind);
+        const next = tool ? makeDraft(tool.draft || tool) : emptyDraft(kind);
+        if (!tool && scope) next.categoryId = scope === "hotel-only" ? "hotel" : scope;
+        if (tool?.draft) {
+            next.version = tool.version;
+            next.savedPresetIds = tool.presets.map((preset) => preset.id);
+        }
         if (tool) {
             next.iconUrl = await resolveWorkbenchResourceURL(next.iconResourceId);
-            next.coverUrl = next.coverResourceId ? tool.coverUrl || (await resolveWorkbenchResourceURL(next.coverResourceId)) : undefined;
+            next.coverUrl = next.coverResourceId ? (tool.draft || tool).coverUrl || (await resolveWorkbenchResourceURL(next.coverResourceId)) : undefined;
             next.inputContract.slots = await Promise.all(next.inputContract.slots.map(async (slot) => ({ ...slot, coverUrl: await resolveWorkbenchResourceURL(slot.coverResourceId), sampleUrl: await resolveWorkbenchResourceURL(slot.sampleResourceId) })));
             next.resultExample.imageUrls = await Promise.all((next.resultExample.imageResourceIds || []).map(async (id) => (await resolveWorkbenchResourceURL(id)) || ""));
             next.resultExample.videoUrl = await resolveWorkbenchResourceURL(next.resultExample.videoResourceId);
@@ -316,7 +338,7 @@ export default function WorkbenchToolsPage() {
         }
     };
 
-    const save = async () => {
+    const save = async (saveDraft = false) => {
         if (editorBusy) return;
         let values: ToolDraft & { resultTitle?: string; resultDescription?: string };
         try {
@@ -337,6 +359,11 @@ export default function WorkbenchToolsPage() {
         try {
             const saved = await saveAdminWorkbenchTool({
                 id: draft.id,
+                expectedVersion: draft.version,
+                saveDraft,
+                boundModelId: values.boundModelId || "",
+                singleOutput: values.singleOutput,
+                disclaimer: values.disclaimer || "",
                 kind: draft.kind,
                 categoryId: values.categoryId,
                 name: values.name.trim(),
@@ -366,7 +393,7 @@ export default function WorkbenchToolsPage() {
             });
             setEditorOpen(false);
             await reload();
-            message.success(saved.enabled ? "工具已保存并开放" : "工具已保存为未开放");
+            message.success(saveDraft ? "草稿已保存" : saved.enabled ? "工具已保存并开放" : "工具已保存为未开放");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "工具保存失败");
         } finally {
@@ -383,6 +410,23 @@ export default function WorkbenchToolsPage() {
             message.error(error instanceof Error ? error.message : "工具状态更新失败");
         }
     };
+    const archive = (tool: WorkbenchTool) =>
+        modal.confirm({
+            title: `删除「${tool.name}」？`,
+            content: "工具将下线并移出目录，保留历史任务。",
+            okText: "删除",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: async () => {
+                try {
+                    await removeAdminWorkbenchTool(tool);
+                    await reload();
+                    message.success("已删除");
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "删除失败");
+                }
+            },
+        });
     const updateSlot = (key: string, patch: Partial<WorkbenchReferenceSlot>) =>
         setDraft((current) => ({ ...current, inputContract: { ...current.inputContract, slots: current.inputContract.slots.map((slot) => (slot.key === key ? { ...slot, ...patch } : slot)) } }));
     const updatePreset = (id: string, patch: Partial<WorkbenchPromptPreset>) => setDraft((current) => ({ ...current, presets: current.presets.map((preset) => (preset.id === id ? { ...preset, ...patch } : preset)) }));
@@ -393,7 +437,7 @@ export default function WorkbenchToolsPage() {
             render: (_, tool) => (
                 <div className="admin-workbench-tool-main">
                     <span className="admin-workbench-tool-icon">{tool.coverUrl || tool.iconUrl ? <img src={tool.coverUrl || tool.iconUrl} alt="" loading="lazy" /> : <Shapes className="size-4" />}</span>
-                    <AdminRecordCell primary={tool.name} secondary={tool.subtitle || tool.description} />
+                    <AdminRecordCell primary={tool.name + (tool.draft ? " · 草稿" : "")} secondary={tool.subtitle || tool.description} />
                 </div>
             ),
         },
@@ -408,18 +452,25 @@ export default function WorkbenchToolsPage() {
             render: (enabled: boolean, tool) => (
                 <div className="admin-workbench-tool-status">
                     <AdminStatusBadge label={enabled ? "已开放" : "未开放"} tone={enabled ? "success" : "neutral"} />
-                    {!tool.freeCreation && <Switch checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />}
+                    {!tool.freeCreation && <Switch disabled={!!tool.draft && !enabled} checked={enabled} aria-label={`${enabled ? "下线" : "开放"}${tool.name}`} onChange={(checked) => void toggle(tool, checked)} />}
                 </div>
             ),
         },
         {
             title: "操作",
-            width: 120,
+            width: 190,
             align: "center",
             render: (_, tool) => (
-                <Button size="small" icon={<Edit3 className="size-3.5" />} onClick={() => void openEditor(tool)}>
-                    编辑
-                </Button>
+                <div className="flex justify-center gap-2">
+                    <Button size="small" icon={<Edit3 className="size-3.5" />} onClick={() => void openEditor(tool)}>
+                        {tool.draft ? "编辑草稿" : "编辑"}
+                    </Button>
+                    {!tool.freeCreation && (
+                        <Button size="small" danger onClick={() => archive(tool)}>
+                            删除
+                        </Button>
+                    )}
+                </div>
             ),
         },
     ];
@@ -463,6 +514,12 @@ export default function WorkbenchToolsPage() {
                                 { label: "视频生成", value: "video" },
                             ]}
                         />
+                        <Select
+                            aria-label="业务分类"
+                            value={scope}
+                            onChange={setScope}
+                            options={[{ value: "", label: "全部分类" }, { value: "hotel", label: "酒店、餐饮、活动营销" }, ...workbenchCategories.filter((item) => item.value !== "hotel"), { value: "hotel-only", label: "仅酒店" }]}
+                        />
                         <Input aria-label="搜索工作台工具" prefix={<Search className="size-4" />} placeholder="搜索名称或说明" value={query} onChange={(event) => setQuery(event.target.value)} allowClear />
                         <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void reload()}>
                             刷新
@@ -498,7 +555,16 @@ export default function WorkbenchToolsPage() {
                 open={editorOpen && !draft.freeCreation}
                 onCancel={() => !editorBusy && setEditorOpen(false)}
                 onOk={() => void save()}
-                okText={uploadCount ? "等待上传完成" : "保存"}
+                okText={uploadCount ? "等待上传完成" : "保存并发布"}
+                footer={(_, { OkBtn, CancelBtn }) => (
+                    <>
+                        <CancelBtn />
+                        <Button disabled={editorBusy} onClick={() => void save(true)}>
+                            保存草稿
+                        </Button>
+                        <OkBtn />
+                    </>
+                )}
                 okButtonProps={{ disabled: uploadCount > 0 }}
                 cancelButtonProps={{ disabled: editorBusy }}
                 confirmLoading={saving}
@@ -627,6 +693,15 @@ export default function WorkbenchToolsPage() {
                         <strong>使用说明与展示</strong>
                     </div>
                     <div className="admin-workbench-tool-grid">
+                        <Form.Item name="boundModelId" label="绑定系统模型" extra="留空时由用户选择，积分按电商模型计费。">
+                            <Select allowClear showSearch optionFilterProp="label" loading={models.isLoading} options={models.data?.models.filter((m) => m.enabled && m.capability === draft.kind).map((item) => ({ label: item.name, value: item.id }))} />
+                        </Form.Item>
+                        <Form.Item name="singleOutput" label="限制单次生成一份" valuePropName="checked">
+                            <Switch />
+                        </Form.Item>
+                        <Form.Item name="disclaimer" label="使用声明">
+                            <Input.TextArea rows={3} maxLength={2000} />
+                        </Form.Item>
                         <Form.Item name="inputHint" label="输入提示">
                             <Input.TextArea rows={2} maxLength={500} />
                         </Form.Item>
@@ -730,11 +805,9 @@ export default function WorkbenchToolsPage() {
                                 <Input aria-label={`预设 ${index + 1} 简介`} placeholder="一句话说明" value={preset.summary} onChange={(event) => updatePreset(preset.id, { summary: event.target.value })} />
                                 <Input.TextArea aria-label={`预设 ${index + 1} 提示词`} rows={3} placeholder="提示词模板" value={preset.promptTemplate} onChange={(event) => updatePreset(preset.id, { promptTemplate: event.target.value })} />
                                 <Switch aria-label={`启用预设 ${index + 1}`} checked={preset.enabled} onChange={(enabled) => updatePreset(preset.id, { enabled })} />
-                                {!draft.savedPresetIds.includes(preset.id) && (
-                                    <Button danger size="small" onClick={() => setDraft((current) => ({ ...current, presets: current.presets.filter((item) => item.id !== preset.id) }))}>
-                                        移除
-                                    </Button>
-                                )}
+                                <Button danger size="small" onClick={() => setDraft((current) => ({ ...current, presets: current.presets.filter((item) => item.id !== preset.id) }))}>
+                                    移除
+                                </Button>
                             </div>
                         ))}
                     </section>

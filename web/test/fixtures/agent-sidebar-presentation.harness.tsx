@@ -52,6 +52,8 @@ const { CanvasAgentSkillLibraryModal } = await import("@/components/canvas/canva
 const { useAgentPanelDock } = await import("@/components/canvas/use-agent-panel-dock");
 const { useGlobalAgentStore } = await import("@/stores/use-global-agent-store");
 const { useUserStore } = await import("@/stores/use-user-store");
+const { appQueryClient } = await import("@/lib/query-client");
+const { hotelKey } = await import("@/services/api/hotel-operations");
 const { restoreAgentPanelDock } = await import("@/lib/canvas/agent-panel-dock");
 const { defaultConfig } = await import("@/stores/use-config-store");
 const { canvasThemes } = await import("@/lib/canvas-theme");
@@ -113,6 +115,7 @@ afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
     client.clear();
+    appQueryClient.removeQueries({ queryKey: hotelKey });
     expect(errors).toEqual([]);
 });
 afterAll(() => {
@@ -360,6 +363,23 @@ test("画布选择状态固定占一行，切换选区保留输入与其他上�
     expect(row?.textContent).toContain("这条不带选中的 2 个节点");
     await click("这条消息带上选中的节点");
     expect(toggles).toBe(3);
+});
+
+test("酒店快捷卡片独立展开，使用后台发布的提示词填入草稿", async () => {
+    appQueryClient.setQueryData(hotelKey, {
+        items: [
+            { id: "assistant", kind: "assistant", enabled: true },
+            { id: "weekend", kind: "starter", enabled: true, title: "周末活动", prompt: "策划周末亲子活动" },
+        ],
+    });
+    await render(<SidebarFixture />);
+    const cards = host.querySelector<HTMLDetailsElement>(".agent-welcome-starters")!;
+    expect(cards.open).toBe(false);
+    await act(async () => cards.querySelector("summary")!.click());
+    expect(cards.open).toBe(true);
+    await click("周末活动", cards);
+    expect(editorText()).toContain("策划周末亲子活动");
+    expect(sent).toEqual([]);
 });
 
 test("原欢迎页创作入口只填草稿、保留已有输入，发送后收起", async () => {

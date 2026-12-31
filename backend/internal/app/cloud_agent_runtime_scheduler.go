@@ -343,6 +343,9 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 			}
 			state.Canonical.ToolChoice = "auto"
 			state.Calls = calls
+			if err := state.reserveHotelToolCalls(len(calls)); err != nil {
+				return s.failCloudAgent(run, &state, err.Error())
+			}
 			state.CallIndex = 0
 			state.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(calls)
 			if len(calls) > 0 {

@@ -140,6 +140,25 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"tool": item})
 	})
 	admin.POST("/:id/publish", func(c *gin.Context) { setWorkbenchToolState(c, svc, true) })
+	admin.POST("/:id/archive", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		var req struct {
+			Version int `json:"version"`
+		}
+		if err := decodeWorkbenchJSON(c, &req); err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		if err := svc.ArchiveWorkbenchTool(user, c.Param("id"), req.Version); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"id": c.Param("id")})
+	})
 	admin.POST("/:id/unpublish", func(c *gin.Context) { setWorkbenchToolState(c, svc, false) })
 	admin.POST("/:id/presets", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

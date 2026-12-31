@@ -11,6 +11,11 @@ import (
 	"yingce/backend/internal/model"
 )
 
+type toolOptions struct {
+	BoundModelID string `json:"boundModelId"`
+	SingleOutput bool   `json:"singleOutput"`
+}
+
 type TaskInput struct {
 	EcommerceProjectID string          `json:"ecommerceProjectId,omitempty"`
 	Kind               string          `json:"kind"`
@@ -179,6 +184,12 @@ func (s *Service) ResolveTask(userID string, req TaskInput) (*TaskResolution, er
 		}
 		if err := validateTaskCapabilities(tool.Kind, capability, refs); err != nil {
 			return nil, err
+		}
+		if bound, ok := capability["boundModelId"].(string); ok && bound != "" && bound != logicalModelID {
+			return nil, kernel.BadAuthRequest("请使用模板绑定的系统模型")
+		}
+		if capability["singleOutput"] == true && ((req.Batch != nil && req.Batch.Count > 1) || (parameters["count"] != nil && parameters["count"] != 1)) {
+			return nil, kernel.BadAuthRequest("该模板每次仅支持生成一份")
 		}
 	}
 	metadata := map[string]any{"source": "workbench", "workbenchKind": req.Kind}
