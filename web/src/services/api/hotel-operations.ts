@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import defaults from "../../../../backend/internal/app/hotel_operations.json";
+import { appQueryClient } from "@/lib/query-client";
 import { http } from "@/services/api/request";
 
 export type HotelKind = "starter" | "guest" | "assistant" | "notice" | "template" | "rule";
@@ -46,12 +47,15 @@ export const hotelAdminKey = ["admin", "hotel-operations"];
 export const hotelEndpoint = "/admin/hotel-operations";
 
 export function useHotelOperations() {
-    const query = useQuery({
-        queryKey: hotelKey,
-        queryFn: () => http.get<{ items: HotelContent[] }>("/public/hotel-operations"),
-        staleTime: 15000,
-        retry: false,
-    });
+    const query = useQuery(
+        {
+            queryKey: hotelKey,
+            queryFn: () => http.get<{ items: HotelContent[] }>("/public/hotel-operations"),
+            staleTime: 15000,
+            retry: false,
+        },
+        appQueryClient,
+    );
     const items = query.data?.items ?? hotelDefaults.filter((item) => item.enabled);
     const list = (kind: HotelKind) => items.filter((item) => item.kind === kind && item.enabled).sort((a, b) => a.order - b.order);
     return { list, lookup: (id: string) => items.find((item) => item.id === id), loading: query.isLoading, error: query.error };

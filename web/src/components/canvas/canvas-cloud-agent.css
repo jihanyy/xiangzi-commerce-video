@@ -541,7 +541,7 @@
     line-height: 1.7;
 }
 
-.agent-welcome-actions {
+:is(.agent-welcome-actions, .agent-welcome-starters) {
     display: grid;
     width: 100%;
     max-width: 360px;
@@ -549,7 +549,7 @@
     margin-top: var(--space-8);
 }
 
-.agent-welcome-actions button {
+:is(.agent-welcome-actions, .agent-welcome-starters) button {
     display: flex;
     min-width: 0;
     align-items: center;
@@ -566,54 +566,69 @@
         color 160ms ease;
 }
 
-.agent-welcome-actions button:hover:not(:disabled) {
+:is(.agent-welcome-actions, .agent-welcome-starters) button:hover:not(:disabled) {
     background: var(--agent-surface-soft);
     color: var(--agent-ink);
 }
 
-.agent-welcome-actions button:focus-visible {
+:is(.agent-welcome-actions, .agent-welcome-starters) button:focus-visible {
     outline: 2px solid var(--agent-focus-ring);
     outline-offset: 2px;
 }
 
-.agent-welcome-actions button:disabled {
+:is(.agent-welcome-actions, .agent-welcome-starters) button:disabled {
     opacity: 0.55;
     cursor: not-allowed;
 }
 
-.agent-welcome-actions svg {
+:is(.agent-welcome-actions, .agent-welcome-starters) svg {
     width: var(--space-5);
     height: var(--space-5);
     flex: 0 0 auto;
     stroke-width: 1.5;
 }
 
-.agent-welcome-actions button > span {
+:is(.agent-welcome-actions, .agent-welcome-starters) button > span {
     min-width: 0;
     flex: 1;
 }
 
-.agent-welcome-actions strong,
-.agent-welcome-actions small {
+:is(.agent-welcome-actions, .agent-welcome-starters) strong,
+:is(.agent-welcome-actions, .agent-welcome-starters) small {
     display: block;
     font-weight: 400;
     line-height: 1.6;
 }
 
-.agent-welcome-actions strong {
+:is(.agent-welcome-actions, .agent-welcome-starters) strong {
     color: var(--agent-ink);
     font-size: var(--fs-body);
 }
 
-.agent-welcome-actions small {
+:is(.agent-welcome-actions, .agent-welcome-starters) small {
     margin-top: var(--space-half);
     font-size: var(--fs-label);
 }
 
-.agent-welcome-actions .agent-welcome-arrow {
+:is(.agent-welcome-actions, .agent-welcome-starters) .agent-welcome-arrow {
     width: var(--space-4);
     height: var(--space-4);
     opacity: 0.6;
+}
+
+.agent-welcome-starters {
+    margin-top: var(--space-3);
+}
+
+.agent-welcome-starters summary {
+    padding: var(--space-2) var(--space-4);
+    color: var(--agent-ink);
+    font-size: var(--fs-body);
+    cursor: pointer;
+}
+
+.agent-welcome-starters button {
+    width: 100%;
 }
 
 .agent-welcome-footnote {
@@ -623,13 +638,13 @@
 }
 
 @container (max-width: 400px) {
-    .agent-welcome-actions button {
+    :is(.agent-welcome-actions, .agent-welcome-starters) button {
         padding-inline: var(--space-2);
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .agent-welcome-actions button {
+    :is(.agent-welcome-actions, .agent-welcome-starters) button {
         transition: none;
     }
 }
