@@ -1,0 +1,114 @@
+{
+    "categories": [
+        {
+            "key": "disposables",
+            "name": "一次性耗品",
+            "group": "客房用品"
+        },
+        {
+            "key": "daily-essentials",
+            "name": "日用品",
+            "group": "客房用品"
+        },
+        {
+            "key": "food-drink",
+            "name": "食品饮料",
+            "group": "客房用品"
+        },
+        {
+            "key": "bedding",
+            "name": "床上用品",
+            "group": "布草床垫"
+        },
+        {
+            "key": "towels-mats",
+            "name": "巾垫类",
+            "group": "布草床垫"
+        },
+        {
+            "key": "decorative-linens",
+            "name": "装饰布草",
+            "group": "布草床垫"
+        },
+        {
+            "key": "mattresses",
+            "name": "床垫",
+            "group": "布草床垫"
+        },
+        {
+            "key": "uniforms",
+            "name": "服装制服",
+            "group": "布草床垫"
+        },
+        {
+            "key": "appliances",
+            "name": "电器设备",
+            "group": "酒店设施"
+        },
+        {
+            "key": "cleaning",
+            "name": "保洁用品",
+            "group": "酒店设施"
+        },
+        {
+            "key": "public-facilities",
+            "name": "公区设施",
+            "group": "酒店设施"
+        },
+        {
+            "key": "renovation",
+            "name": "装修装饰",
+            "group": "酒店设施"
+        },
+        {
+            "key": "hardware-sanitary",
+            "name": "五金卫浴",
+            "group": "酒店设施"
+        },
+        {
+            "key": "kitchen-dining",
+            "name": "餐厨用品",
+            "group": "酒店设施"
+        },
+        {
+            "key": "photo-video",
+            "name": "影像拍摄",
+            "group": "视觉设计"
+        },
+        {
+            "key": "new-media",
+            "name": "新媒体营销",
+            "group": "视觉设计"
+        },
+        {
+            "key": "graphic-design",
+            "name": "图文设计",
+            "group": "视觉设计"
+        }
+    ],
+    "terms": [
+        "价格含普票",
+        "价格含非偏远地区运费",
+        "付款后 3 个工作日内发货",
+        "支持直发酒店",
+        "可寄样",
+        "支持混批",
+        "支持定制",
+        "偏远地区运费另议"
+    ],
+    "units": [
+        "份",
+        "个",
+        "条",
+        "块",
+        "支",
+        "包",
+        "盒",
+        "瓶",
+        "箱",
+        "套",
+        "卷",
+        "袋",
+        "件"
+    ]
+}

@@ -23,6 +23,7 @@ func RegisterCanvasAPI(api *gin.RouterGroup, svc *service.Service) {
 	RegisterResponseInterceptionRoutes(api, svc)
 	RegisterAdminRoutes(api, svc)
 	RegisterHotelOperationsRoutes(api, svc)
+	RegisterHotelSuppliersRoutes(api, svc)
 	RegisterOfficialAssetRoutes(api, svc)
 	RegisterOfficialAssetRecommendationRoutes(api, svc)
 	RegisterAgentLessonAdminRoutes(api, svc)

@@ -158,7 +158,7 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
             ),
         );
         await expectShortcuts(["/toolbox/media-parse", "/toolbox/video-subtitle-erase", "/toolbox/video-quality-enhance"]);
-        expect(links(".app-workspace-nav-link")).toEqual(["/", "/toolbox/image", "/toolbox/video", "/ota", "/director", "/canvas", "/assets", "/skills", "https://example.com"]);
+        expect(links(".app-workspace-nav-link")).toEqual(["/", "/toolbox/image", "/toolbox/video", "/ota", "/suppliers", "/director", "/canvas", "/assets", "/skills", "https://example.com"]);
         expect(links(".creation-studio-card")).toEqual(["/canvas", "/toolbox/image", "/toolbox/video"]);
         expect(host.querySelector(".app-workspace-topbar-wallet")).toBeNull();
         expect(host.querySelector(".app-workspace-topbar")?.textContent).toContain("登录 / 注册");

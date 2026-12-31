@@ -130,6 +130,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         items: [
             { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
             { path: "/admin/hotel-operations", keywords: "酒店 视图工厂 智能助手 OTA 规则 公告", label: "酒店运营", shortLabel: "酒店", icon: <Bot className="size-4" /> },
+            { path: "/admin/hotel-suppliers", keywords: "酒店供应链 供应商 品类 商品 供货价", label: "酒店用品供应商", shortLabel: "供应商", icon: <Layers3 className="size-4" /> },
             { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
             { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
             { path: "/admin/settings/drawing-engine", keywords: "绘图 画板 引擎", label: "绘图工具", shortLabel: "绘图", icon: <Paintbrush className="size-4" /> },
