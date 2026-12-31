@@ -77,6 +77,8 @@ const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
 const OtaPage = workspaceRoutePages.ota;
+const SuppliersPage = workspaceRoutePages.suppliers;
+const AdminSuppliersPage = lazyAdminPage(() => import("@/pages/admin/hotel-suppliers"));
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const MediaParsePage = lazy(() => import("@/pages/workbench/media-parse-page"));
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
@@ -186,6 +188,9 @@ const routes: RouteObject[] = [
             },
             { path: "/ecommerce", element: <RequireAuth>{deferred(<EcommercePage />)}</RequireAuth> },
             { path: "/ota", element: <RequireAuth>{deferred(<OtaPage />)}</RequireAuth> },
+            { path: "/suppliers", element: deferred(<SuppliersPage />) },
+            { path: "/suppliers/categories/:category", element: deferred(<SuppliersPage />) },
+            { path: "/suppliers/:supplierId", element: <RequireAuth>{deferred(<SuppliersPage />)}</RequireAuth> },
             {
                 path: "/toolbox/image",
                 element: (
@@ -364,6 +369,7 @@ const routes: RouteObject[] = [
                     { path: "mcp", element: <AdminMCPPage /> },
                     { path: "workbench-tools", element: <WorkbenchToolsPage /> },
                     { path: "hotel-operations", element: <HotelOperationsPage /> },
+                    { path: "hotel-suppliers", element: <AdminSuppliersPage /> },
                     { path: "pose-library", element: <PoseLibraryAdminPage /> },
                     { path: "skills", element: <AdminSkillsPage /> },
                     { path: "skills/:skillId/edit", element: <AdminSkillWorkbenchPage /> },

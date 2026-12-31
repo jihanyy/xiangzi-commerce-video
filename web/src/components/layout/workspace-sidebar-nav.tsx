@@ -81,6 +81,7 @@ function buildNav(features: FeatureAvailability, t: TFunction, showSkills: boole
         ...(features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
         ...(features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
         { id: "ota", title: "OTA 运营", collapsedTitle: "OTA", icon: FileText, to: "/ota" },
+        { id: "suppliers", title: "酒店供应链", collapsedTitle: "供应链", icon: Store, to: "/suppliers" },
         { id: "director", title: t("nav.sidebar.director"), icon: Clapperboard, to: "/director" },
         canvas,
         assets,
