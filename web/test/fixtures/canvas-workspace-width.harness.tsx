@@ -38,6 +38,8 @@ Object.defineProperty(dom.HTMLElement.prototype, "clientWidth", {
 });
 for (const [key, value] of Object.entries({
     window: dom,
+    Animation: dom.Animation,
+    KeyframeEffect: dom.KeyframeEffect,
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,

@@ -9,7 +9,6 @@ import {
     ChevronDown,
     Coins,
     CreditCard,
-    Database,
     FileClock,
     HardDrive,
     Home,
@@ -258,16 +257,17 @@ const adminNavigation: AdminNavigationGroup[] = [
                     { path: "/admin/feedbacks", label: "用户反馈", keywords: "反馈 工单 建议 Bug 答复" },
                 ],
             },
-            { path: "/admin/hotel-operations", keywords: "酒店 视图工厂 智能助手 OTA 规则 公告", label: "酒店运营", shortLabel: "酒店", icon: <Bot className="size-4" /> },
-            { path: "/admin/hotel-suppliers", keywords: "酒店供应链 供应商 品类 商品 供货价", label: "酒店用品供应商", shortLabel: "供应商", icon: <Layers3 className="size-4" /> },
-        ],
-    },
-    {
-        key: "ecommerce-agent",
-        label: "电商 Agent",
-        items: [
-            { path: "/admin/ecommerce/agent", keywords: "电商 Agent 模型 配置", label: "电商 Agent 配置", shortLabel: "配置", icon: <Bot className="size-4" /> },
-            { path: "/admin/ecommerce/library", keywords: "电商 知识 技能 品类", label: "知识与技能", shortLabel: "知识", icon: <Database className="size-4" /> },
+            {
+                path: "/admin/hotel-operations",
+                label: "酒店运营",
+                shortLabel: "酒店",
+                keywords: "酒店 视图工厂 智能助手 OTA 规则 公告",
+                icon: <Layers3 className="size-4" />,
+                tabs: [
+                    { path: "/admin/hotel-operations", label: "运营管理", keywords: "酒店 视图工厂 智能助手 OTA 规则 公告" },
+                    { path: "/admin/hotel-suppliers", label: "酒店用品供应商", keywords: "酒店供应链 供应商 品类 商品 供货价" },
+                ],
+            },
         ],
     },
     {

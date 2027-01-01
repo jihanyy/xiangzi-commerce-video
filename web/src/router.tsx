@@ -129,6 +129,8 @@ registerAdminRoutePreloaders({
     "/admin/ecommerce/library/skills": EcommerceManagementPage,
     "/admin/ecommerce/library/categories": EcommerceManagementPage,
     "/admin/workbench-tools": WorkbenchToolsPage,
+    "/admin/hotel-operations": HotelOperationsPage,
+    "/admin/hotel-suppliers": AdminSuppliersPage,
     "/admin/prompt-templates": StoryboardPromptsPage,
     "/admin/official-assets": AdminOfficialAssetsPage,
     "/admin/official-asset-recommendations": AdminOfficialAssetRecommendationsPage,
