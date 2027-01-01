@@ -372,6 +372,52 @@ html:not(.dark) .creation-aurora-orb.is-4 {
     flex: 1 0 200px;
     scroll-snap-align: start;
 }
+.hotel-marketing-strip {
+    display: flex;
+    gap: var(--space-3);
+    overflow: clip;
+    padding-block: var(--space-1) var(--space-2);
+}
+.hotel-marketing-row {
+    display: flex;
+    flex: none;
+    width: max-content;
+    gap: var(--space-3);
+}
+.hotel-marketing-row .creation-canvas-tile {
+    flex: 0 0 200px;
+}
+.hotel-marketing-row[aria-hidden="true"] {
+    display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .hotel-marketing-strip[data-looping="true"]:not(.no-motion *):not(:has(:focus-visible)) .hotel-marketing-row {
+        display: flex;
+        animation-name: hotel-marketing-loop;
+        animation-timing-function: linear;
+        animation-iteration-count: infinite;
+    }
+    .hotel-marketing-strip:hover .hotel-marketing-row {
+        animation-play-state: paused;
+    }
+}
+@keyframes hotel-marketing-loop {
+    to {
+        transform: translateX(calc(-100% - var(--space-3)));
+    }
+}
+/* 静态排列时保留所有卡片，键盘焦点也能直接到达。 */
+.hotel-marketing-strip:has(:focus-visible) .hotel-marketing-row,
+.no-motion .hotel-marketing-row {
+    width: 100%;
+    flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+    .hotel-marketing-row {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+}
 /* 最近画布与创建入口是同一种紧凑卡：同高、同内边距、同媒体圆角；hover 只换表面。 */
 .creation-canvas-tile {
     display: flex;
