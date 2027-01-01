@@ -24,16 +24,33 @@ func TestSupplierAccessAndPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := catalog.Items[0]
-	item.ContactName, item.ContactPhone = "测试联系人", "400-000-1234"
-	for i := range item.Products {
-		p := &item.Products[i]
-		p.Spec, p.SupplyPrice, p.SupplyUnit, p.RetailPrice, p.Minimum, p.MinimumUnit = "测试规格", "1.20", "份", "2.90", "10", "箱"
+	if len(catalog.Items) != 0 {
+		t.Fatal("new directory should be empty")
+	}
+	if err := db.Create(&model.Resource{ID: "admin-photo", UserID: admin.ID, Kind: "image", Status: model.ResourceStatusReady, Size: 120}).Error; err != nil {
+		t.Fatal(err)
+	}
+	item := HotelSupplier{
+		Name: "测试供应商", ContactName: "测试联系人", ContactPhone: "400-000-1234", Published: true,
+		Products: []SupplyProduct{{
+			Category: supplyCategories[0].Key, Name: "测试商品", Spec: "测试规格", Images: []string{"admin-photo"},
+			SupplyPrice: "1.20", SupplyUnit: "份", RetailPrice: "2.90", RetailUnit: "份", Minimum: "10", MinimumUnit: "箱",
+		}},
 	}
 	change := SupplierChange{Action: "save", Supplier: item}
 	if err := svc.ChangeSupplier(buyer, change); err == nil {
 		t.Fatal("buyer edited supplier")
 	}
+	if err := svc.ChangeSupplier(admin, change); err != nil {
+		t.Fatal(err)
+	}
+	svc = &Service{repo: repository.New(db)}
+	catalog, err = svc.AdminSuppliers(admin)
+	if err != nil || len(catalog.Items) != 1 {
+		t.Fatalf("saved supplier missing after restart: %v", err)
+	}
+	item = catalog.Items[0]
+	change.Supplier = item
 	if err := svc.ChangeSupplier(admin, change); err != nil {
 		t.Fatal(err)
 	}
@@ -81,9 +98,6 @@ func TestSupplierAccessAndPublication(t *testing.T) {
 	second.Products[0].ID = ""
 	second.Products[0].Images = []string{"admin-photo"}
 	second.Covers = nil
-	if err := db.Create(&model.Resource{ID: "admin-photo", UserID: admin.ID, Kind: "image", Status: model.ResourceStatusReady, Size: 120}).Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := svc.ChangeSupplier(admin, SupplierChange{Action: "save", Supplier: second}); err == nil {
 		t.Fatal("duplicate category published")
 	}

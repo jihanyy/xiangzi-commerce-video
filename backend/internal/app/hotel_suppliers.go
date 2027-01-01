@@ -13,9 +13,6 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-//go:embed hotel_suppliers.json
-var supplierSeed []byte
-
 //go:embed hotel_supply_options.json
 var supplyOptions []byte
 
@@ -112,40 +109,22 @@ func supplierImages(item HotelSupplier) map[string]bool {
 	return ids
 }
 
-var builtinSupplyImages = func() map[string]bool {
-	var items []HotelSupplier
-	if err := json.Unmarshal(supplierSeed, &items); err != nil {
-		panic(err)
-	}
-	ids := map[string]bool{}
-	for _, item := range items {
-		for id := range supplierImages(item) {
-			ids[id] = true
-		}
-	}
-	return ids
-}()
-
 func (s *Service) suppliers() ([]HotelSupplier, *model.SystemSetting, error) {
 	setting, err := s.repo.SystemSettingOptional(supplierKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	raw := supplierSeed
-	if setting != nil {
-		raw = []byte(setting.ValueJSON)
+	if setting == nil {
+		return []HotelSupplier{}, nil, nil
 	}
 	var items []HotelSupplier
-	err = json.Unmarshal(raw, &items)
+	err = json.Unmarshal([]byte(setting.ValueJSON), &items)
 	return items, setting, err
 }
 
 func (s *Service) supplyImage(id string) string {
 	if id == "" {
 		return ""
-	}
-	if builtinSupplyImages[id] {
-		return "/hotel-suppliers/" + id + ".webp"
 	}
 	url, err := (workbenchAdminGate{svc: s}).WorkbenchResourceAccess(id)
 	if err != nil {
