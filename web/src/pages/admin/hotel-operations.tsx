@@ -7,7 +7,7 @@ import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import { hotelAdminKey, hotelDefaults, hotelEndpoint, hotelKey, starterCover, type HotelAction, type HotelCatalog, type HotelContent, type HotelEntry, type HotelKind } from "@/services/api/hotel-operations";
 import { listAdminLogicalModels } from "@/services/api/logical-models";
-import { getAgentRun } from "@/services/api/agent";
+import { agentEventPayload, getAgentRun } from "@/services/api/agent";
 import { useUserStore } from "@/stores/use-user-store";
 import { http } from "@/services/api/request";
 import { uploadResourceFile } from "@/services/api/resources";
@@ -91,7 +91,8 @@ function GuestExampleSource() {
         setLoading(true);
         try {
             const { run } = await getAgentRun(id);
-            const answer = run.events?.findLast((event) => event.type === "assistant_message" && typeof event.payload.text === "string")?.payload.text;
+            const reply = run.events?.findLast((event) => event.type === "assistant_message" && typeof agentEventPayload(event).text === "string");
+            const answer = reply && agentEventPayload(reply).text;
             if (run.status !== "completed" || typeof answer !== "string" || !run.userPrompt) throw new Error("该任务没有可用的提问和回复");
             form.setFieldsValue({ prompt: run.userPrompt, answer });
         } catch (err) {

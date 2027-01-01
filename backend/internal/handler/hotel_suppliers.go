@@ -1,9 +1,6 @@
 package handler
 
 import (
-	"net/http"
-
-	"yingce/backend/internal/app"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 
@@ -68,9 +65,9 @@ func RegisterHotelSuppliersRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		var change app.SupplierChange
-		if err := decodeAgentJSON(c, &change, 1<<20); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		var change service.SupplierChange
+		if err := decodeStrictJSON(c, &change, 1<<20); err != nil {
+			failBind(c, err)
 			return
 		}
 		if err := svc.ChangeSupplier(actor, change); err != nil {

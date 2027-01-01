@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,15 +25,16 @@ const (
 )
 
 type PaymentProviderView struct {
-	ID                string `json:"id"`
-	PluginID          string `json:"pluginId"`
-	Name              string `json:"name"`
-	Icon              string `json:"icon"`
-	CheckoutMode      string `json:"checkoutMode"`
-	Enabled           bool   `json:"enabled"`
-	PluginEnabled     bool   `json:"pluginEnabled"`
-	Configured        bool   `json:"configured"`
-	CloseAfterMinutes int    `json:"closeAfterMinutes"`
+	ID                string   `json:"id"`
+	PluginID          string   `json:"pluginId"`
+	Name              string   `json:"name"`
+	Icon              string   `json:"icon"`
+	CheckoutMode      string   `json:"checkoutMode"`
+	SupportedScenes   []string `json:"supportedScenes"`
+	Enabled           bool     `json:"enabled"`
+	PluginEnabled     bool     `json:"pluginEnabled"`
+	Configured        bool     `json:"configured"`
+	CloseAfterMinutes int      `json:"closeAfterMinutes"`
 	// SettlementCurrency 和 Methods 只在用户端渠道列表中返回。
 	SettlementCurrency string              `json:"settlementCurrency,omitempty"`
 	Methods            []PaymentMethodView `json:"methods,omitempty"`
@@ -85,19 +87,22 @@ type TopupProductRequest struct {
 }
 
 type CreatePaymentOrderRequest struct {
-	MembershipVersion string `json:"membershipVersion"`
-	ProductID         string `json:"productId"`
-	ProviderID        string `json:"providerId"`
+	Client            PaymentClient `json:"-"`
+	Scene             string        `json:"scene,omitempty"`
+	MembershipVersion string        `json:"membershipVersion"`
+	ProductID         string        `json:"productId"`
+	ProviderID        string        `json:"providerId"`
 	// Method 是渠道内的支付方式 ID；渠道只启用一种方式时可留空。
 	Method         string `json:"method"`
 	IdempotencyKey string `json:"idempotencyKey"`
 }
 
 type PaymentCheckoutView struct {
-	Mode      string     `json:"mode"`
-	Value     string     `json:"value,omitempty"`
-	URL       string     `json:"url,omitempty"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	JSAPI     *payment.JSAPIParams `json:"jsapi,omitempty"`
+	Mode      string               `json:"mode"`
+	Value     string               `json:"value,omitempty"`
+	URL       string               `json:"url,omitempty"`
+	ExpiresAt *time.Time           `json:"expiresAt,omitempty"`
 }
 
 type PaymentOrderView struct {
@@ -173,13 +178,37 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	productID := strings.TrimSpace(request.ProductID)
 	providerID := strings.TrimSpace(request.ProviderID)
 	requestedMethod := strings.ToLower(strings.TrimSpace(request.Method))
-	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
+	client := request.Client
+	if request.Scene != "" {
+		if client.RequestedScene != "" && request.Scene != client.RequestedScene {
+			return nil, BadAuthRequest("支付场景参数不一致")
+		}
+		client.RequestedScene = request.Scene
+	}
+	provider, err := s.checkoutProvider(client, providerID)
+	if err != nil {
+		return nil, err
+	}
+	replay := func(existing *model.PaymentOrder) (*PaymentOrderView, error) {
 		// 留空方式由服务端自动选定，重试时不视为冲突；显式换了方式则必须换幂等键。
 		if existing.ProductID != productID || existing.ProviderID != providerID || (requestedMethod != "" && existing.PaymentMethod != requestedMethod) {
 			return nil, NewAppError(http.StatusConflict, "支付幂等标识已用于不同的商品或支付渠道")
 		}
-		result := s.paymentOrderView(*existing)
-		return &result, nil
+		var payer string
+		if existing.CheckoutMode == "jsapi" && existing.Status == model.PaymentOrderPending && existing.ExpiresAt.After(time.Now()) {
+			_, _, values, err := s.paymentRuntimeForOrder(existing)
+			if err != nil {
+				return nil, err
+			}
+			payer, err = s.requireWechatPayer(ctx, actor, client, values["appId"])
+			if err != nil {
+				return nil, err
+			}
+		}
+		return s.checkoutResponse(existing, payer)
+	}
+	if existing, err := s.repo.PaymentOrderByIdempotency(actor.ID, idempotencyKey); err == nil {
+		return replay(existing)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -209,10 +238,6 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		if err := s.RequireFeature(FeatureCredits); err != nil {
 			return nil, err
 		}
-	}
-	provider, ok := s.paymentRegistry.Get(providerID)
-	if !ok {
-		return nil, BadAuthRequest("未知支付渠道")
 	}
 	view, config, err := s.paymentProviderView(provider.Descriptor())
 	if err != nil {
@@ -245,13 +270,6 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	if err != nil {
 		return nil, err
 	}
-	activeCount, err := s.repo.ActivePaymentOrderCount(actor.ID)
-	if err != nil {
-		return nil, err
-	}
-	if activeCount >= maxActivePaymentOrdersPerUser {
-		return nil, NewAppError(http.StatusConflict, "未支付订单过多，请先完成或关闭已有订单")
-	}
 	now := time.Now()
 	order := &model.PaymentOrder{
 		CreditTerms: product.CreditTerms, MembershipTerms: product.MembershipTerms,
@@ -264,7 +282,16 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		Status: model.PaymentOrderCreated, CheckoutMode: provider.Descriptor().CheckoutMode,
 		ExpiresAt: now.Add(time.Duration(config.CloseAfterMinutes) * time.Minute),
 	}
-	order, created, err := s.repo.CreatePaymentOrderWithProductReservation(order)
+	create := paymentCreateRequest(order, product.Name, values, config.ID)
+	if order.CheckoutMode == "jsapi" {
+		create.PayerOpenID, err = s.requireWechatPayer(ctx, actor, client, values["appId"])
+		if err != nil {
+			return nil, err
+		}
+		// 首次请求超时也要保留付款人绑定，禁止换微信号重试原单。
+		order.CheckoutValue = payerFingerprint(order, create.PayerOpenID)
+	}
+	order, created, err := s.reservePaymentOrder(ctx, actor.ID, order)
 	if errors.Is(err, repository.ErrTopupUnavailable) {
 		return nil, NewAppError(http.StatusConflict, "充值商品当前不可购买")
 	}
@@ -272,10 +299,9 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 		return nil, err
 	}
 	if !created {
-		view := s.paymentOrderView(*order)
-		return &view, nil
+		return replay(order)
 	}
-	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, product.Name, values, config.ID))
+	checkout, err := s.issuePaymentCheckout(ctx, provider, values, order, create)
 	if err != nil {
 		_ = s.repo.SetPaymentOrderCreateFailure(order.ID, safePaymentError(err))
 		return nil, WrapAppError(http.StatusBadGateway, "支付渠道下单失败，请稍后重试", err)
@@ -288,8 +314,46 @@ func (s *Service) CreatePaymentOrder(ctx context.Context, actor *model.User, req
 	if err != nil {
 		return nil, err
 	}
-	result := s.paymentOrderView(*order)
-	return &result, nil
+	return s.checkoutResponse(order, create.PayerOpenID)
+}
+
+const (
+	paymentOrderCreateLockTTL  = 30 * time.Second
+	paymentOrderCreateLockWait = 10 * time.Second
+)
+
+// reservePaymentOrder 在用户级下单租约内检查未付订单上限并建单。计数与建单必须
+// 落在同一段串行化区间，否则同一用户的并发请求会同时通过事务外的计数检查而超限。
+// 租约不可用时按软上限降级：记录日志后仍执行原有计数检查，不阻断下单入口。
+func (s *Service) reservePaymentOrder(ctx context.Context, userID string, order *model.PaymentOrder) (*model.PaymentOrder, bool, error) {
+	unlock := s.lockPaymentOrderCreation(ctx, userID)
+	defer unlock()
+	activeCount, err := s.repo.ActivePaymentOrderCount(userID)
+	if err != nil {
+		return nil, false, err
+	}
+	if activeCount >= maxActivePaymentOrdersPerUser {
+		return nil, false, NewAppError(http.StatusConflict, "未支付订单过多，请先完成或关闭已有订单")
+	}
+	return s.repo.CreatePaymentOrderWithProductReservation(order)
+}
+
+// lockPaymentOrderCreation 按用户串行化下单；多实例经 coordinator 协调，单实例或无
+// Redis 时退化为进程内租约。拿不到租约只降级为无锁，不把锁故障变成下单失败。
+func (s *Service) lockPaymentOrderCreation(ctx context.Context, userID string) func() {
+	if s.coordinator == nil {
+		return func() {}
+	}
+	lockCtx, cancel := context.WithTimeout(ctx, paymentOrderCreateLockWait)
+	defer cancel()
+	release, err := s.coordinator.AcquireWithWait(lockCtx, "payment-order-create:"+userID, 1, paymentOrderCreateLockTTL)
+	if err != nil {
+		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			log.Printf("payment order create lock failed: user_id=%s error_type=%T", userID, err)
+		}
+		return func() {}
+	}
+	return release
 }
 
 // resolvePaymentMethod 校验用户选择的支付方式属于渠道当前启用的方式。只有一种方式时自动选中；
@@ -358,12 +422,15 @@ func (s *Service) PaymentOrders(actor *model.User, page, limit int) (*PaymentOrd
 	return &PaymentOrderPage{Orders: views, Total: total, Page: page, Limit: limit}, nil
 }
 
-func (s *Service) PaymentCheckout(actor *model.User, id string) (string, error) {
+func (s *Service) PaymentCheckout(actor *model.User, id string, client PaymentClient) (string, error) {
 	if actor == nil {
 		return "", Unauthorized("请先登录")
 	}
 	order, err := s.repo.PaymentOrderForUser(actor.ID, id)
 	if err != nil {
+		return "", err
+	}
+	if _, err := s.checkoutProvider(client, order.ProviderID); err != nil {
 		return "", err
 	}
 	if order.Status != model.PaymentOrderPending || order.CheckoutMode != "redirect" || strings.TrimSpace(order.CheckoutValue) == "" || !order.ExpiresAt.After(time.Now()) {
@@ -375,7 +442,7 @@ func (s *Service) PaymentCheckout(actor *model.User, id string) (string, error) 
 // RefreshPaymentCheckout reuses the original merchant order number and order
 // snapshot. It always queries the provider before rebuilding a checkout so an
 // ambiguous create response cannot turn into a duplicate payment attempt.
-func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User, id string) (*PaymentOrderView, error) {
+func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User, id string, client PaymentClient) (*PaymentOrderView, error) {
 	if actor == nil {
 		return nil, Unauthorized("请先登录")
 	}
@@ -383,7 +450,10 @@ func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User,
 	if err != nil {
 		return nil, err
 	}
-	if (order.CheckoutMode != "qr_code" && order.CheckoutMode != "redirect") || (order.Status != model.PaymentOrderPending && order.Status != model.PaymentOrderCreateFailed) || !order.ExpiresAt.After(time.Now()) {
+	if _, err := s.checkoutProvider(client, order.ProviderID); err != nil {
+		return nil, err
+	}
+	if (order.CheckoutMode != "qr_code" && order.CheckoutMode != "redirect" && order.CheckoutMode != "jsapi") || (order.Status != model.PaymentOrderPending && order.Status != model.PaymentOrderCreateFailed) || !order.ExpiresAt.After(time.Now()) {
 		return nil, BadAuthRequest("支付订单当前不能刷新收银台")
 	}
 	provider, config, values, err := s.paymentRuntimeForOrder(order)
@@ -407,7 +477,25 @@ func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User,
 	} else if !errors.Is(queryErr, payment.ErrOrderNotFound) {
 		return nil, WrapAppError(http.StatusBadGateway, "刷新支付收银台前查单失败，请稍后重试", queryErr)
 	}
-	checkout, err := provider.CreateOrder(ctx, values, paymentCreateRequest(order, order.ProductName, values, config.ID))
+	create := paymentCreateRequest(order, order.ProductName, values, config.ID)
+	if order.CheckoutMode == "jsapi" {
+		if queryErr == nil && providerResult.ProviderStatus != "NOTPAY" {
+			return nil, NewAppError(http.StatusConflict, "订单状态暂不允许再次支付，请稍后查询")
+		}
+		create.PayerOpenID, err = s.requireWechatPayer(ctx, actor, client, values["appId"])
+		if err != nil {
+			return nil, err
+		}
+		params, err := s.readJSAPICheckout(order, create.PayerOpenID)
+		if err != nil {
+			return nil, err
+		}
+		if params != nil && queryErr == nil {
+			create.PrepayID = strings.TrimPrefix(params.Package, "prepay_id=")
+			create.PrepayExpiresAt = order.CheckoutExpiresAt
+		}
+	}
+	checkout, err := s.issuePaymentCheckout(ctx, provider, values, order, create)
 	if err != nil {
 		return nil, WrapAppError(http.StatusBadGateway, "刷新支付收银台失败，请稍后重试", err)
 	}
@@ -418,8 +506,7 @@ func (s *Service) RefreshPaymentCheckout(ctx context.Context, actor *model.User,
 	if err != nil {
 		return nil, err
 	}
-	view := s.paymentOrderView(*order)
-	return &view, nil
+	return s.checkoutResponse(order, create.PayerOpenID)
 }
 
 func (s *Service) QueryPaymentOrder(ctx context.Context, actor *model.User, id string) (*PaymentOrderView, error) {
@@ -515,7 +602,9 @@ func (s *Service) AcceptPaymentNotification(ctx context.Context, providerID, con
 	// Keep the callback path fast but try once immediately. A durable inbox row
 	// remains for the worker if the credit transaction cannot complete now.
 	if err := s.processPaymentNotification(inbox); err != nil {
-		_ = s.repo.RetryPaymentNotification(inbox.ID, safePaymentError(err), time.Now().Add(5*time.Second))
+		if retryErr := s.repo.RetryPaymentNotification(inbox.ID, safePaymentError(err), time.Now().Add(5*time.Second)); retryErr != nil {
+			log.Printf("payment notification retry schedule failed: notification_id=%s error_type=%T", inbox.ID, retryErr)
+		}
 	}
 	return nil
 }
@@ -526,9 +615,19 @@ func (s *Service) processPaymentNotification(notification *model.PaymentNotifica
 		return err
 	}
 	if !result.Paid {
-		return errors.New("支付通知不是成功状态")
+		// 非成功通知不进入重试循环：终态关闭走幂等关单，其余记录渠道状态后直接结案。
+		updated, err := s.applyPaymentResult(notification.ProviderID, result)
+		if err != nil {
+			return err
+		}
+		if !result.Closed && result.ProviderStatus != "" && updated != nil {
+			if err := s.repo.RecordPaymentQuery(updated.ID, result.ProviderStatus); err != nil {
+				return err
+			}
+		}
+		return s.repo.CompletePaymentNotification(notification.ID)
 	}
-	if _, err := s.applyPaymentResult(notification.ProviderID, result); err != nil {
+	if _, err := s.applyPaymentResultWithReferral(notification.ProviderID, result, true); err != nil {
 		return err
 	}
 	return s.repo.CompletePaymentNotification(notification.ID)
@@ -542,10 +641,17 @@ func (s *Service) queryPaymentOrder(ctx context.Context, order *model.PaymentOrd
 	_ = config
 	result, err := provider.QueryOrder(ctx, values, payment.QueryRequest{MerchantOrderNo: order.MerchantOrderNo})
 	if errors.Is(err, payment.ErrOrderNotFound) {
-		_ = s.repo.RecordPaymentQuery(order.ID, "NOT_FOUND")
+		if recordErr := s.repo.RecordPaymentQuery(order.ID, "NOT_FOUND"); recordErr != nil {
+			return recordErr
+		}
 		return nil
 	}
 	if err != nil {
+		// 记录本次查单尝试时间（保留原 provider_status），让失败订单进入 30s 退避，
+		// 避免同一批持续失败的订单占满每批名额。归属内最小缓解，游标退避另见跨包请求。
+		if recordErr := s.repo.RecordPaymentQuery(order.ID, order.ProviderStatus); recordErr != nil {
+			log.Printf("payment order query backoff write failed: order_id=%s error_type=%T", order.ID, recordErr)
+		}
 		return WrapAppError(http.StatusBadGateway, "支付渠道查单失败，请稍后重试", err)
 	}
 	if strings.TrimSpace(result.MerchantOrderNo) != order.MerchantOrderNo {
@@ -617,6 +723,10 @@ func (s *Service) closePaymentOrder(ctx context.Context, order *model.PaymentOrd
 }
 
 func (s *Service) applyPaymentResult(providerID string, result payment.Result) (*model.PaymentOrder, error) {
+	return s.applyPaymentResultWithReferral(providerID, result, false)
+}
+
+func (s *Service) applyPaymentResultWithReferral(providerID string, result payment.Result, strictReferral bool) (*model.PaymentOrder, error) {
 	order, err := s.repo.PaymentOrderByMerchant(providerID, result.MerchantOrderNo)
 	if err != nil {
 		return nil, err
@@ -634,7 +744,15 @@ func (s *Service) applyPaymentResult(providerID string, result payment.Result) (
 		}
 		if err == nil {
 			// 不只看 granted：已入账订单的重复通知也会补发此前失败的返佣，唯一约束保证不重复。
-			s.grantReferralCommission(completed)
+			referralErr := s.tryGrantReferralCommission(completed)
+			if referralErr != nil {
+				if strictReferral {
+					// 通知路径严格向上返回错误，让支付通知保持可重试由 worker 补发（D3）。
+					return completed, referralErr
+				}
+				// 主动查询/关单路径权益已入账，返佣失败不掩盖入账结果（对账与后续通知会补发）。
+				log.Printf("payment referral commission deferred: payment_order_id=%s error_type=%T", completed.ID, referralErr)
+			}
 		}
 		return completed, err
 	}

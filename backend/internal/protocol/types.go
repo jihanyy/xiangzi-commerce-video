@@ -230,7 +230,8 @@ type Metadata struct {
 	TextWire  string `json:"-"`
 	AgentWire string `json:"-"`
 	// Auth 是插件声明的鉴权方式，只包含字段名和请求头写法，不含任何密钥值。
-	Auth ManifestAuth `json:"-"`
+	Auth   ManifestAuth    `json:"-"`
+	Voices *ManifestVoices `json:"-"`
 }
 
 // ProviderKind 描述 provider 的业务形态。空值等同 generation。
@@ -375,6 +376,7 @@ type ManifestPaymentProvider struct {
 	Label               string                      `json:"label"`
 	Icon                string                      `json:"icon"`
 	CheckoutMode        string                      `json:"checkoutMode"`
+	SupportedScenes     []string                    `json:"supportedScenes,omitempty"`
 	ExpiryPolicy        ManifestPaymentExpiryPolicy `json:"expiryPolicy"`
 	IdentityFields      []string                    `json:"identityFields,omitempty"`
 	NotificationSuccess ManifestPaymentResponse     `json:"notificationSuccess,omitempty"`
@@ -426,6 +428,7 @@ type ManifestProvider struct {
 	FinalizeDraft           *ManifestOperation              `json:"finalizeDraft,omitempty"`
 	Receipt                 *ManifestReceipt                `json:"receipt,omitempty"`
 	Upload                  *ManifestUpload                 `json:"upload,omitempty"`
+	Voices                  *ManifestVoices                 `json:"voices,omitempty"`
 	Agent                   *ManifestOperation              `json:"agent,omitempty"`
 	Poll                    *ManifestOperation              `json:"poll,omitempty"`
 	Cancel                  *ManifestOperation              `json:"cancel,omitempty"`

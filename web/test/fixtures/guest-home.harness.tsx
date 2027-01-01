@@ -104,14 +104,12 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
         return { config: request, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: responses[request.url!] } };
     };
     const links = (selector: string) => Array.from(host.querySelectorAll(selector), (link) => link.getAttribute("href"));
-    const expectShortcuts = async (expected: string[]) => {
-        // 素材解析和视频工具分别加载，首个入口出现时视频工具可能仍在请求中。
-        for (let i = 0; i < 50 && links(".vp-shortcut-pill").length < expected.length; i++) {
+    const waitForShortcuts = async (count: number) => {
+        for (let i = 0; i < 100 && host.querySelectorAll(".vp-shortcut-pill").length < count; i++) {
             await act(async () => {
                 await Bun.sleep(10);
             });
         }
-        expect(links(".vp-shortcut-pill")).toEqual(expected);
     };
     useAuthSettingsStore.setState({ settings: null, status: "idle" });
     useUserStore.setState({ user: null, hydrated: true });
@@ -157,9 +155,10 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
                 </QueryClientProvider>,
             ),
         );
-        await expectShortcuts(["/toolbox/media-parse", "/toolbox/video-subtitle-erase", "/toolbox/video-quality-enhance"]);
-        expect(links(".app-workspace-nav-link")).toEqual(["/", "/toolbox/image", "/toolbox/video", "/ota", "/suppliers", "/director", "/canvas", "/assets", "/skills", "https://example.com"]);
-        expect(links(".creation-studio-card")).toEqual(["/canvas", "/toolbox/image", "/toolbox/video"]);
+        await waitForShortcuts(3);
+        expect(links(".app-workspace-nav-link")).toEqual(["/", "/toolbox/image", "/toolbox/video", "/toolbox/media-parse", "/ota", "/suppliers", "/director", "/canvas", "/assets", "/skills", "https://example.com"]);
+        expect(links(".creation-studio-card")).toEqual(["/toolbox/image", "/toolbox/video", "/canvas"]);
+        expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse", "/toolbox/video-subtitle-erase", "/toolbox/video-quality-enhance"]);
         expect(host.querySelector(".app-workspace-topbar-wallet")).toBeNull();
         expect(host.querySelector(".app-workspace-topbar")?.textContent).toContain("登录 / 注册");
         expect(requests).not.toContain("/features");
@@ -181,7 +180,7 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
         await act(async () => {
             dom.document.dispatchEvent(new dom.Event("visibilitychange"));
         });
-        expect(links(".creation-studio-card")).toEqual(["/canvas", "/toolbox/video"]);
+        expect(links(".creation-studio-card")).toEqual(["/toolbox/video", "/canvas"]);
         expect(links(".app-workspace-nav-link")).toContain("/projects");
         expect(links(".app-workspace-nav-link")).not.toContain("/toolbox/image");
         expect(host.textContent).not.toContain("受保护页面");
@@ -200,7 +199,8 @@ test.each(["modal", "page"] as const)("站点开关、默认分组快捷工具�
                 </QueryClientProvider>,
             );
         });
-        await expectShortcuts(["/toolbox/media-parse", "/toolbox/video-watermark-remove"]);
+        await waitForShortcuts(2);
+        expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse", "/toolbox/video-watermark-remove"]);
         await act(async () => useUserStore.getState().clearSession());
         expect(links(".vp-shortcut-pill")).toEqual(["/toolbox/media-parse"]);
         expect(useUserStore.getState().features.shortDramaEnabled).toBe(false);

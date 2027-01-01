@@ -23,6 +23,7 @@ import (
 const wechatCheckoutLifetime = 2 * time.Hour
 
 type WeChatProvider struct {
+	jsapi   bool
 	client  *http.Client
 	baseURL string
 	now     func() time.Time
@@ -30,12 +31,15 @@ type WeChatProvider struct {
 
 func NewWeChatProvider(client *http.Client, baseURL string) *WeChatProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &WeChatProvider{client: client, baseURL: strings.TrimRight(baseURL, "/"), now: time.Now}
 }
 
 func (p *WeChatProvider) Descriptor() Descriptor {
+	if p.jsapi {
+		return Descriptor{ID: ProviderWeChatJSAPI, PluginID: PluginWeChatJSAPI, PluginVersion: "1.0.0", Name: "微信支付 JSAPI", Icon: "brand:wechat-pay", CheckoutMode: "jsapi", SupportedScenes: []string{"wechat_browser"}, IdentityFields: []string{"appId", "mchId"}, NotificationSuccess: NotificationResponse{Status: 204}, NotificationFailure: NotificationResponse{Status: 400}}
+	}
 	return Descriptor{ID: ProviderWeChatNative, PluginID: PluginWeChatNative, PluginVersion: "1.0.0", Name: "微信支付 Native", Icon: "brand:wechat-pay", CheckoutMode: "qr_code", IdentityFields: []string{"appId", "mchId"}, NotificationSuccess: NotificationResponse{Status: 204}, NotificationFailure: NotificationResponse{Status: 400}}
 }
 
@@ -62,7 +66,7 @@ func (p *WeChatProvider) CreateOrder(ctx context.Context, config Config, request
 		return Checkout{}, err
 	}
 	if request.AmountFen <= 0 || request.Currency != "CNY" || request.MerchantOrderNo == "" || request.NotifyURL == "" {
-		return Checkout{}, errors.New("微信 Native 下单参数无效")
+		return Checkout{}, errors.New("微信支付下单参数无效")
 	}
 	payload := map[string]any{
 		"appid":        config["appId"],
@@ -72,6 +76,9 @@ func (p *WeChatProvider) CreateOrder(ctx context.Context, config Config, request
 		"time_expire":  request.ExpiresAt.Format(time.RFC3339),
 		"notify_url":   request.NotifyURL,
 		"amount":       map[string]any{"total": request.AmountFen, "currency": request.Currency},
+	}
+	if p.jsapi {
+		return p.createJSAPI(ctx, config, request, payload)
 	}
 	var response struct {
 		CodeURL string `json:"code_url"`
@@ -98,7 +105,8 @@ func (p *WeChatProvider) QueryOrder(ctx context.Context, config Config, request 
 	if err := p.do(ctx, config, http.MethodGet, path, nil, &response); err != nil {
 		return Result{}, err
 	}
-	if response.AppID != config["appId"] || response.MchID != config["mchId"] || response.OutTradeNo != request.MerchantOrderNo || (response.TradeType != "" && response.TradeType != "NATIVE") {
+	// 未付款时微信可能省略交易类型，成功证据必须精确匹配本渠道。
+	if response.AppID != config["appId"] || response.MchID != config["mchId"] || response.OutTradeNo != request.MerchantOrderNo || ((response.TradeType != "" || response.TradeState == "SUCCESS") && response.TradeType != p.tradeType()) {
 		return Result{}, errors.New("微信支付查单结果与商户订单不匹配")
 	}
 	return wechatResult(response), nil
@@ -147,7 +155,7 @@ func (p *WeChatProvider) VerifyNotification(_ context.Context, config Config, he
 	if err := json.Unmarshal(plaintext, &transaction); err != nil {
 		return Notification{}, fmt.Errorf("解析微信支付通知资源：%w", err)
 	}
-	if transaction.AppID != config["appId"] || transaction.MchID != config["mchId"] || transaction.TradeType != "NATIVE" || transaction.TradeState != "SUCCESS" {
+	if transaction.AppID != config["appId"] || transaction.MchID != config["mchId"] || transaction.TradeType != p.tradeType() || transaction.TradeState != "SUCCESS" {
 		return Notification{}, errors.New("微信支付通知商户身份或交易状态不匹配")
 	}
 	return Notification{EventID: envelope.ID, Result: wechatResult(transaction)}, nil
@@ -205,7 +213,14 @@ func (p *WeChatProvider) DownloadTradeBill(ctx context.Context, config Config, b
 	if !strings.EqualFold(hex.EncodeToString(digest[:]), strings.TrimSpace(bill.HashValue)) {
 		return nil, errors.New("微信交易账单摘要校验失败")
 	}
-	return parseWeChatTradeBill(raw)
+	return parseWeChatTradeBillFor(raw, config["appId"], config["mchId"], p.tradeType())
+}
+
+func (p *WeChatProvider) tradeType() string {
+	if p.jsapi {
+		return "JSAPI"
+	}
+	return "NATIVE"
 }
 
 type wechatTransaction struct {
@@ -324,6 +339,10 @@ func (p *WeChatProvider) verifyMessage(config Config, headers http.Header, body 
 }
 
 func decryptWeChatResource(apiV3Key, nonce, associatedData, ciphertext string) ([]byte, error) {
+	// Go 1.25 AES-GCM 对非 12 字节 nonce 会 panic，解密前必须先校验长度。
+	if len(nonce) != 12 {
+		return nil, errors.New("微信支付通知 nonce 无效")
+	}
 	block, err := aes.NewCipher([]byte(apiV3Key))
 	if err != nil {
 		return nil, fmt.Errorf("创建微信支付解密器：%w", err)
