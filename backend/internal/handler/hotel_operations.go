@@ -1,10 +1,8 @@
 package handler
 
 import (
-	"net/http"
 	"time"
 
-	"yingce/backend/internal/app"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 
@@ -31,8 +29,8 @@ func RegisterHotelOperationsRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var item model.HotelExport
-		if err := decodeAgentJSON(c, &item, 1024); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeStrictJSON(c, &item, 1024); err != nil {
+			failBind(c, err)
 			return
 		}
 		if err := svc.RecordHotelExport(item); err != nil {
@@ -53,7 +51,7 @@ func RegisterHotelOperationsRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		ok(c, gin.H{"catalog": catalog, "tools": app.CloudAgentSupportedToolNames()})
+		ok(c, gin.H{"catalog": catalog, "tools": service.CloudAgentSupportedToolNames()})
 	})
 	admin.POST("", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)
@@ -61,9 +59,9 @@ func RegisterHotelOperationsRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		var change app.HotelChange
-		if err := decodeAgentJSON(c, &change, 256<<10); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		var change service.HotelChange
+		if err := decodeStrictJSON(c, &change, 256<<10); err != nil {
+			failBind(c, err)
 			return
 		}
 		catalog, err := svc.ChangeHotelOperations(actor, change)

@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { CaptchaCancelledError, useAuthCaptcha } from "@/components/auth/use-auth-captcha";
-import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
+import { REFERRAL_CODE_LENGTH, clearReferralCode, formatReferralCodeInput, isValidReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
-import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type VerificationMethod } from "@/services/api/verification";
+import { emptyVerification, loginVerification, registrationVerificationRequired, verificationMethods, type RegistrationChallenge, type VerificationMethod } from "@/services/api/verification";
 import { AuthAgreementDialog, AuthNotice, AuthTabs, LinuxDOIcon, authTabId, authTabPanelId, useAuthAgreement } from "./auth-form-parts";
 
 type LoginMethod = "password" | VerificationMethod;
@@ -39,7 +39,9 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [email, setEmail] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
-    const [verification, setVerification] = useState({ ...emptyVerification });
+    const [loginDraft, setLoginDraft] = useState({ ...emptyVerification });
+    const [loginOnlyTicket, setLoginOnlyTicket] = useState("");
+    const [challenge, setChallenge] = useState<RegistrationChallenge | null>(null);
     const [registerVerification, setRegisterVerification] = useState({ ...emptyVerification });
     const [chosenRegisterMethod, setChosenRegisterMethod] = useState<VerificationMethod | null>(null);
     const [pending, setPending] = useState<PendingRegistration | null>(null);
@@ -49,18 +51,25 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [agreementAccepted, setAgreementAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [retryCountdown, setRetryCountdown] = useState(0);
-    // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [referralCode] = useState(readReferralCode);
+    // 仅新建账号时绑定推广码，已有账号登录不改变归属。
+    const [referralCode, setReferralCode] = useState(() => readReferralCode());
+    const [showReferral, setShowReferral] = useState(Boolean(referralCode));
+    const normalizedReferralCode = formatReferralCodeInput(referralCode);
+    const referralCodeInvalid = Boolean(normalizedReferralCode && !isValidReferralCode(normalizedReferralCode));
     const agreement = useAuthAgreement(settings);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
     const methods: LoginMethod[] = [...(settings ? verificationMethods(settings, "login") : []), "password"];
     const method = pending ? "password" : chosenMethod && methods.includes(chosenMethod) ? chosenMethod : methods[0];
     const canRegister = Boolean(settings && (settings.firstUser || settings.registrationEnabled));
-    const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && !pending);
-    const showOIDC = Boolean(settings?.oidcEnabled && !pending);
-    const showWechat = Boolean(settings?.wechatEnabled && !pending);
-    const showAgreement = Boolean(settings && (pending || canRegister || showOIDC));
+    const canAutoRegister = Boolean(canRegister && !settings?.firstUser && method !== "password" && (settings?.smsAndEmailRegistration || (method === "sms" ? settings?.smsRegistration : settings?.emailRegistration)));
+    const loginOnly = Boolean(loginDraft.ticket && loginDraft.ticket === loginOnlyTicket);
+    const offerSignup = canAutoRegister && !loginOnly;
+    const onLoginStep = !pending && !challenge;
+    const showLinuxDO = Boolean(settings?.linuxdoEnabled && !settings.smsAndEmailRegistration && onLoginStep);
+    const showOIDC = Boolean(settings?.oidcEnabled && onLoginStep);
+    const showWechat = Boolean(settings?.wechatEnabled && onLoginStep);
+    const showAgreement = Boolean(settings);
     const verificationRequired = Boolean(settings && (pending?.direct || registrationVerificationRequired(settings)));
     const registerMethods = settings && verificationRequired ? verificationMethods(settings, "register") : [];
     const registerMethod = chosenRegisterMethod && registerMethods.includes(chosenRegisterMethod) ? chosenRegisterMethod : registerMethods[0];
@@ -68,8 +77,23 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     // 验证方式自带邮箱输入时不再重复显示；短信验证时邮箱作为可选或必填的附加信息。
     const showEmailField = Boolean(pending && pending.accountKind === "username" && registerMethod !== "email" && registerMethod !== "sms_email" && !settings?.firstUser);
     const emailRequired = Boolean(settings?.emailRequired);
-    const captcha = useAuthCaptcha(settings?.captcha, pending ? `register:${registerMethod || "password"}` : `login:${method}`);
+    const captcha = useAuthCaptcha(settings?.captcha, challenge ? `register_extra:${challenge.registrationStep}` : pending ? `register:${registerMethod || "password"}` : `login:${method}`);
+    const stepKey = pending ? `register:${pending.accountKind}:${pending.direct ? "direct" : "inline"}:${registerMethod || "password"}` : `login:${method}`;
+    const prevStepKeyRef = useRef(stepKey);
+    const prevLoginMethodRef = useRef(method);
     const methodLabel = (value: LoginMethod) => (value === "password" ? t("auth.login.password") : value === "sms" ? t("auth.login.smsTab") : t("auth.login.emailTab"));
+
+    useEffect(() => {
+        if (prevStepKeyRef.current !== stepKey) {
+            prevStepKeyRef.current = stepKey;
+            setAgreementAccepted(false);
+        }
+        if (prevLoginMethodRef.current !== method) {
+            prevLoginMethodRef.current = method;
+            setLoginDraft({ ...emptyVerification });
+            setChallenge(null);
+        }
+    }, [stepKey, method]);
 
     useEffect(() => {
         if (retryCountdown <= 0) return;
@@ -101,23 +125,53 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending({ accountKind });
         setConfirmPassword("");
         setEmail(accountKind === "email" ? account : "");
+        setAgreementAccepted(false);
         // 邮箱账号直接带入验证码表单，用户只需获取验证码。
         setRegisterVerification({ ...emptyVerification, email: accountKind === "email" ? account : "" });
     };
 
     const cancelRegistration = () => {
         setPending(null);
+        setChallenge(null);
+        setLoginDraft({ ...emptyVerification });
         setCreatedAccount(null);
         setConfirmPassword("");
+        setAgreementAccepted(false);
         setRegisterVerification({ ...emptyVerification });
     };
 
+    const completeRegistration = async (userId: string) => {
+        const created = { userId, successText: settings?.firstUser ? t("auth.register.adminCreated") : t("auth.register.success") };
+        setCreatedAccount(created);
+        clearReferralCode();
+        if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");
+        await restoreCreatedAccount(created);
+    };
+
     const submitLogin = async () => {
+        if (!agreementAccepted) {
+            message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
+            return;
+        }
         try {
-            if (method === "password") await captcha.run((proof) => login({ username: username.trim(), password, autoRegister: canRegister, ...proof }));
+            if (method === "password") await captcha.run((proof) => login({ username: username.trim(), password, acceptedTerms: agreementAccepted, autoRegister: canRegister, ...proof }));
             else {
-                if (!verification.ticket) throw new Error(t("auth.login.needCode"));
-                await captcha.run((proof) => loginVerification({ ...verification, ...proof }));
+                if (challenge?.registrationStep !== "email_address" && !loginDraft.ticket) throw new Error(t("auth.login.needCode"));
+                const verification = {
+                    ...loginDraft,
+                    registrationTicket: challenge?.registrationTicket,
+                    referralCode: (offerSignup || challenge) && normalizedReferralCode ? normalizedReferralCode : undefined,
+                };
+                const result = await captcha.run((proof) => loginVerification({ ...verification, acceptedTerms: agreementAccepted, ...proof }));
+                if ("registrationStep" in result) {
+                    setLoginDraft({ ...emptyVerification });
+                    setChallenge(result);
+                    return;
+                }
+                if (result.registered) {
+                    await completeRegistration(result.user.id);
+                    return;
+                }
             }
             await finish(t("auth.login.success"));
         } catch (error) {
@@ -141,7 +195,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         const contactEmail = current.accountKind === "email" ? account : email.trim();
         if (emailRequired && !settings?.firstUser && !contactEmail && !registerVerification.email) throw new Error(t("auth.login.emailRequired"));
         const contact = verificationRequired ? { ...registerVerification, email: registerVerification.email || contactEmail } : { email: contactEmail };
-        let created: { userId: string; successText: string };
+        let userId: string;
         try {
             const result = await captcha.run((proof) =>
                 register({
@@ -149,19 +203,16 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     ...contact,
                     password,
                     acceptedTerms: agreementAccepted,
-                    ...(referralCode ? { referralCode } : {}),
+                    ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}),
                     ...proof,
                 }),
             );
-            created = { userId: result.user?.id || "", successText: settings?.firstUser ? t("auth.register.adminCreated") : t("auth.register.success") };
-            setCreatedAccount(created);
+            userId = result.user.id;
         } catch (error) {
             if (error instanceof ApiError && error.status === 429) setRetryCountdown(Math.max(1, Math.ceil((error.retryAfterMs ?? 60000) / 1000)));
             throw error;
         }
-        clearReferralCode();
-        if (!settings?.firstUser) window.sessionStorage.setItem("yingce:model-setup-guide", "1");
-        await restoreCreatedAccount(created);
+        await completeRegistration(userId);
     };
 
     const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -183,7 +234,18 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         }
     };
 
-    const registrationBlocked = verificationUnavailable;
+    const warnAgreementFirst = () => {
+        message.warning(t("auth.register.agreeFirst", { title: agreement.title }));
+    };
+
+    const showCodeHint = onLoginStep && method !== "password";
+    const codeHint = () => {
+        if (!canRegister) return t("auth.login.registrationClosed");
+        if (!offerSignup) return t("auth.login.verifiedOnly");
+        if (settings?.smsAndEmailRegistration) return t("auth.login.dualSignup");
+        if (method === "sms" && emailRequired) return t("auth.login.signupEmailRequired");
+        return t(method === "sms" ? "auth.login.signupPhone" : "auth.login.signupEmail");
+    };
 
     if (createdAccount) {
         return (
@@ -202,7 +264,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     disabled={submitting}
                     onClick={() => {
                         cancelRegistration();
-                        setChosenMethod("password");
+                        setChosenMethod(method);
                     }}
                 >
                     {t("auth.register.toLogin")}
@@ -240,21 +302,50 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 </AuthNotice>
             ) : null}
             {verificationUnavailable ? <AuthNotice icon={<TriangleAlert className="size-3.5" />}>{t("auth.register.noMethod")}</AuthNotice> : null}
-            {!pending && methods.length > 1 ? (
+            {challenge ? (
+                <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
+                    <span role="status">
+                        {t(challenge.registrationStep === "email_address" ? "auth.login.completeEmail" : challenge.registrationStep === "sms" ? "auth.login.verifyPhone" : "auth.login.verifyEmail")}{" "}
+                        <button type="button" className="auth-form-link is-strong" onClick={cancelRegistration} disabled={submitting || captcha.busy}>
+                            {t("auth.register.toLogin")}
+                        </button>
+                    </span>
+                </AuthNotice>
+            ) : null}
+            {onLoginStep && methods.length > 1 ? (
                 <AuthTabs
                     id={tabsId}
                     label={t("auth.login.method")}
                     items={methods.map((value) => ({ value, label: methodLabel(value) }))}
                     value={method}
-                    disabled={submitting}
+                    disabled={submitting || captcha.busy}
                     onChange={(value) => {
+                        if (value === method) return;
                         setChosenMethod(value);
-                        setVerification({ ...emptyVerification });
+                        setLoginDraft({ ...emptyVerification });
+                        setAgreementAccepted(false);
                     }}
                 />
             ) : null}
-            <div {...(!pending && methods.length > 1 ? { role: "tabpanel", id: authTabPanelId(tabsId), "aria-labelledby": authTabId(tabsId, method) } : {})} className="auth-form-fields">
-                {method === "password" ? (
+            <div {...(onLoginStep && methods.length > 1 ? { role: "tabpanel", id: authTabPanelId(tabsId), "aria-labelledby": authTabId(tabsId, method) } : {})} className="auth-form-fields">
+                {challenge ? (
+                    challenge.registrationStep === "email_address" ? (
+                        <Input
+                            size="large"
+                            type="email"
+                            value={loginDraft.email}
+                            onChange={(event) => setLoginDraft({ ...loginDraft, email: event.target.value })}
+                            aria-label={t("auth.verification.email")}
+                            placeholder={t("auth.login.emailRequiredPlaceholder")}
+                            autoComplete="email"
+                            disabled={submitting}
+                            required
+                            autoFocus
+                        />
+                    ) : (
+                        <VerificationFields key="extra" purpose="register_extra" method={challenge.registrationStep} registrationTicket={challenge.registrationTicket} value={loginDraft} onChange={setLoginDraft} disabled={submitting} captcha={captcha} />
+                    )
+                ) : method === "password" ? (
                     <>
                         <Input
                             size="large"
@@ -310,6 +401,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                         onChange={(value) => {
                                             setChosenRegisterMethod(value);
                                             setRegisterVerification({ ...emptyVerification, email: pending.accountKind === "email" ? username.trim() : "" });
+                                            setAgreementAccepted(false);
                                         }}
                                     />
                                 ) : null}
@@ -318,26 +410,63 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                         ) : null}
                     </>
                 ) : (
-                    <VerificationFields key={method} purpose="login" method={method} value={verification} onChange={setVerification} disabled={submitting} captcha={captcha} />
+                    <VerificationFields key={method} purpose="login" method={method} autoRegister={canAutoRegister} onLoginOnly={setLoginOnlyTicket} value={loginDraft} onChange={setLoginDraft} disabled={submitting} captcha={captcha} />
                 )}
+                {showCodeHint ? (
+                    <p className="auth-form-switch" role="status">
+                        {codeHint()} {loginDraft.ticket && !loginOnly ? t("auth.login.checkCode") : null}
+                    </p>
+                ) : null}
+                {pending || ((offerSignup || challenge) && showReferral) ? (
+                    <div className="flex flex-col gap-1">
+                        <Input
+                            size="large"
+                            allowClear
+                            value={referralCode}
+                            maxLength={REFERRAL_CODE_LENGTH}
+                            onChange={(event) => setReferralCode(formatReferralCodeInput(event.target.value))}
+                            aria-label={t("auth.register.referralCode")}
+                            placeholder={t("auth.register.referralCodePlaceholder")}
+                            autoComplete="off"
+                            disabled={submitting}
+                            status={referralCodeInvalid ? "warning" : undefined}
+                        />
+                        {referralCodeInvalid ? (
+                            <span className="auth-turnstile-status" role="note">
+                                {t("auth.register.referralCodeInvalidHint")}
+                            </span>
+                        ) : null}
+                    </div>
+                ) : null}
             </div>
             {captcha.widget}
             {showAgreement ? (
                 <div className="auth-agreement-row" data-accepted={agreementAccepted ? "true" : "false"}>
                     <Checkbox checked={agreementAccepted} onChange={(event) => setAgreementAccepted(event.target.checked)}>
-                        <span className="auth-agreement-label">{pending ? t("auth.register.agree") : t("auth.login.agreeForSignup")}</span>
+                        <span className="auth-agreement-label">{t("auth.register.agree")}</span>
                     </Checkbox>
                     <button type="button" className="auth-agreement-link" onClick={() => setAgreementOpen(true)}>
                         《{agreement.title}》
                     </button>
                 </div>
             ) : null}
-            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={registrationBlocked || retryCountdown > 0 || (Boolean(pending) && !agreementAccepted) || captcha.blocked || captcha.busy}>
-                {retryCountdown > 0 ? t("auth.register.retryIn", { seconds: retryCountdown }) : pending ? t("auth.login.createAndLogin") : canRegister && method === "password" ? t("auth.login.submitOrRegister") : t("auth.login.submit")}
+            <Button type="primary" htmlType="submit" size="large" block loading={submitting} disabled={verificationUnavailable || retryCountdown > 0 || captcha.blocked || captcha.busy}>
+                {retryCountdown > 0
+                    ? t("auth.register.retryIn", { seconds: retryCountdown })
+                    : pending || challenge
+                      ? t("auth.login.createAndLogin")
+                      : offerSignup || (canRegister && method === "password")
+                        ? t("auth.login.submitOrRegister")
+                        : t("auth.login.submit")}
             </Button>
-            {!pending && (
+            {onLoginStep && (
                 <div className="auth-form-aside flex flex-wrap gap-3">
-                    {canRegister && !settings?.firstUser && (settings?.smsRegistration || settings?.smsAndEmailRegistration) && (
+                    {offerSignup && !showReferral ? (
+                        <button type="button" className="auth-form-link" disabled={submitting} onClick={() => setShowReferral(true)}>
+                            {t("auth.register.referralCode")}
+                        </button>
+                    ) : null}
+                    {canRegister && !settings?.firstUser && !settings?.smsLogin && (settings?.smsRegistration || settings?.smsAndEmailRegistration) && (
                         <button
                             type="button"
                             className="auth-form-link"
@@ -349,6 +478,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                 setConfirmPassword("");
                                 setRegisterVerification({ ...emptyVerification });
                                 setChosenRegisterMethod(settings?.smsAndEmailRegistration ? "sms_email" : "sms");
+                                setAgreementAccepted(false);
                                 setPending({ accountKind: "username", direct: true });
                             }}
                         >
@@ -366,31 +496,23 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
-                    {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
+                    {/* Linux.do、OIDC、微信主动登录均要求先勾选协议；未勾选时不渲染可右键/中键跳转的 href，点击只提示。 */}
                     {showLinuxDO ? (
-                        <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined)}>
+                        <Button size="large" block icon={<LinuxDOIcon />} href={agreementAccepted ? linuxDOLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.linuxdo")}
                         </Button>
                     ) : null}
                     {showOIDC ? (
-                        <Button size="large" block href={oidcLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block href={agreementAccepted ? oidcLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.oidc")}
                         </Button>
                     ) : null}
                     {showWechat ? (
-                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={wechatLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={agreementAccepted ? wechatLoginURL(next, true) : undefined} onClick={agreementAccepted ? undefined : warnAgreementFirst}>
                             {t("auth.login.wechat", { defaultValue: "使用微信登录" })}
                         </Button>
                     ) : null}
                 </>
-            ) : null}
-            {settings && !showAgreement ? (
-                <p className="auth-form-legal">
-                    {t("auth.login.agreementPrefix")}
-                    <button type="button" className="auth-form-link is-strong" onClick={() => setAgreementOpen(true)}>
-                        《{agreement.title}》
-                    </button>
-                </p>
             ) : null}
             <AuthAgreementDialog open={agreementOpen} title={agreement.title} paragraphs={agreement.paragraphs} onClose={() => setAgreementOpen(false)} />
         </form>

@@ -75,6 +75,26 @@ func (r *Repository) AuthVerification(id string) (*model.AuthVerification, error
 func (r *Repository) SetAuthVerificationReady(id string) error {
 	return r.db.Model(&model.AuthVerification{}).Where("id = ?", id).Update("ready", true).Error
 }
+
+// 验证第一种联系方式后轮换密钥。原登录票据不能再提交，补充验证也不延长有效期。
+func (r *Repository) AdvanceLoginRegistration(v *model.AuthVerification, nextHash string) error {
+	result := r.db.Model(&model.AuthVerification{}).
+		Where("id = ? AND token_hash = ? AND purpose = ? AND user_id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts <= 5",
+			v.ID, v.TokenHash, "login", "", true, time.Now()).
+		Updates(map[string]any{"purpose": "pending_signup", "token_hash": nextHash, "email_hash": "", "phone_hash": ""})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrVerificationInvalid
+	}
+	return nil
+}
+
+func (r *Repository) ConsumeRegistrationExtra(id string, now time.Time) error {
+	return consumeVerification(r.db.Where("purpose = ?", "register_extra"), id, now)
+}
+
 func (r *Repository) AttemptAuthVerification(id string, now time.Time) error {
 	result := r.db.Model(&model.AuthVerification{}).Where("id = ? AND ready = ? AND used_at IS NULL AND expires_at > ? AND attempts < 5", id, true, now).Update("attempts", gorm.Expr("attempts + 1"))
 	if result.Error != nil {
@@ -96,17 +116,14 @@ func consumeVerification(tx *gorm.DB, id string, now time.Time) error {
 	return nil
 }
 func (r *Repository) CreateUserWithVerification(user *model.User, id string) error {
+	return r.CreateUserWithVerificationWithRole(user, id, false)
+}
+
+func (r *Repository) CreateUserWithVerificationWithRole(user *model.User, id string, allowInitialAdmin bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockRegistrationEmail(tx, user.Email); err != nil {
-			return err
-		}
-		if err := New(tx).CheckEmailAvailable(user.Email, ""); err != nil {
-			return err
-		}
-		if err := consumeVerification(tx, id, time.Now()); err != nil {
-			return err
-		}
-		return tx.Create(user).Error
+		return createRegisteredUserTx(tx, user, allowInitialAdmin, func(tx *gorm.DB) error {
+			return consumeVerification(tx, id, time.Now())
+		})
 	})
 }
 func (r *Repository) CompleteAuthVerification(v *model.AuthVerification, bind bool) (*model.User, error) {

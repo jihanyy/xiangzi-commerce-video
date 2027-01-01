@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
@@ -13,6 +14,8 @@ func (r *Repository) HotelExports() ([]model.HotelExport, error) {
 	err := r.db.Order("created_at DESC,id DESC").Limit(50).Find(&items).Error
 	return items, err
 }
+
+var ErrWorkbenchToolVersionConflict = kernel.NewAppError(kernel.CodeConflict, "工作台数据已被其他管理员更新，请刷新后重试")
 
 func (r *Repository) WorkbenchTools(kind string, enabledOnly bool) ([]model.WorkbenchTool, error) {
 	var items []model.WorkbenchTool
@@ -48,7 +51,7 @@ func saveWorkbenchToolVersion(db *gorm.DB, item *model.WorkbenchTool) error {
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
-		return gorm.ErrRecordNotFound
+		return ErrWorkbenchToolVersionConflict
 	}
 	return nil
 }
@@ -69,21 +72,37 @@ func (r *Repository) CreateWorkbenchPresetIfMissing(item *model.WorkbenchPreset)
 
 func (r *Repository) SaveWorkbenchToolWithPresets(item *model.WorkbenchTool, presets *[]model.WorkbenchPreset, create bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		var err error
 		if create {
-			err = tx.Create(item).Error
+			if err := tx.Create(item).Error; err != nil {
+				return err
+			}
 		} else {
-			err = saveWorkbenchToolVersion(tx, item)
+			if err := saveWorkbenchToolVersion(tx, item); err != nil {
+				return err
+			}
 		}
-		if err != nil || presets == nil {
-			return err
+		if presets == nil {
+			return nil
 		}
 		ids := make([]string, 0, len(*presets))
 		for index := range *presets {
 			preset := &(*presets)[index]
 			ids = append(ids, preset.ID)
-			if err := tx.Save(preset).Error; err != nil {
-				return err
+			if create || preset.Version <= 1 {
+				if err := tx.Create(preset).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			res := tx.Model(&model.WorkbenchPreset{}).
+				Where("id = ? AND tool_id = ? AND version = ?", preset.ID, item.ID, preset.Version-1).
+				Select("name", "summary", "prompt_template", "default_params_json", "sort_order", "enabled", "version", "updated_by", "updated_at").
+				Updates(preset)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return ErrWorkbenchToolVersionConflict
 			}
 		}
 		// Omitted presets remain available to task history but leave the public catalog.
