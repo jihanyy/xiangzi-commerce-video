@@ -1,7 +1,6 @@
 import { starterCover, useHotelOperations } from "@/services/api/hotel-operations";
 import { useUserStore } from "@/stores/use-user-store";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CreationReference } from "./creation-references";
 
 export const hotelCopywriterId = "hotel-promo-copywriter";
@@ -25,13 +24,22 @@ export function HotelMarketingCards({ onSelect, disabled }: { onSelect: (prompt:
     const presets = list("starter");
     const visitor = useUserStore((state) => !state.user);
     const example = visitor ? list("guest")[0] : undefined;
-    const strip = useRef<HTMLDivElement>(null);
-    const scroll = (direction: number) => {
-        const row = strip.current;
-        if (row) row.scrollBy({ left: direction * row.clientWidth, behavior: "auto" });
-    };
+    const viewport = useRef<HTMLDivElement>(null);
+    const [looping, setLooping] = useState(false);
+    const enabled = lookup("assistant")?.enabled;
 
-    if (!lookup("assistant")?.enabled || (!presets.length && !example)) return null;
+    useLayoutEffect(() => {
+        const strip = viewport.current;
+        const row = strip?.firstElementChild;
+        if (!strip || !row) return;
+        const measure = () => setLooping(row.clientWidth > strip.clientWidth);
+        const observer = new ResizeObserver(measure);
+        observer.observe(strip);
+        observer.observe(row);
+        return () => observer.disconnect();
+    }, [enabled, presets.length]);
+
+    if (!enabled || (!presets.length && !example)) return null;
     return (
         <section className="creation-recent-canvases" aria-label="酒店营销场景">
             {example && (
@@ -54,31 +62,35 @@ export function HotelMarketingCards({ onSelect, disabled }: { onSelect: (prompt:
                 </details>
             )}
             {presets.length > 0 && (
-                <div className="creation-section-heading">
-                    <h2>酒店营销</h2>
-                    <div className="flex gap-2">
-                        <button type="button" className="creation-section-link" aria-label="上一组场景" onClick={() => scroll(-1)}>
-                            <ChevronLeft aria-hidden />
-                        </button>
-                        <button type="button" className="creation-section-link" aria-label="下一组场景" onClick={() => scroll(1)}>
-                            <ChevronRight aria-hidden />
-                        </button>
+                <>
+                    <div className="creation-section-heading">
+                        <h2>酒店营销</h2>
                     </div>
-                </div>
+                    <div ref={viewport} className="hotel-marketing-strip" data-looping={looping}>
+                        {(looping ? [false, true] : [false]).map((duplicate) => (
+                            <div className="hotel-marketing-row" key={duplicate ? "copy" : "original"} aria-hidden={duplicate || undefined} style={{ animationDuration: `${presets.length * 4.5}s` }}>
+                                {presets.map(({ id, title, description, prompt, channel, cover }) => (
+                                    <button
+                                        type="button"
+                                        key={id}
+                                        disabled={disabled}
+                                        className="creation-canvas-tile"
+                                        tabIndex={duplicate ? -1 : undefined}
+                                        onMouseDown={duplicate ? (event) => event.preventDefault() : undefined}
+                                        onClick={() => onSelect(prompt || "", channel)}
+                                    >
+                                        {cover && <img className="creation-canvas-thumbnail object-cover" src={starterCover(cover)} alt="" />}
+                                        <span className="creation-canvas-copy">
+                                            <strong>{title}</strong>
+                                            <small>{description}</small>
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        ))}
+                    </div>
+                </>
             )}
-            <div ref={strip} className="creation-canvas-strip">
-                {presets.map(({ id, title, description, prompt, channel, cover }) => (
-                    <div className="creation-canvas-strip-item" key={id}>
-                        <button type="button" disabled={disabled} className="creation-canvas-tile" onClick={() => onSelect(prompt || "", channel)}>
-                            {cover && <img className="creation-canvas-thumbnail object-cover" src={starterCover(cover)} alt="" />}
-                            <span className="creation-canvas-copy">
-                                <strong>{title}</strong>
-                                <small>{description}</small>
-                            </span>
-                        </button>
-                    </div>
-                ))}
-            </div>
         </section>
     );
 }
