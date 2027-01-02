@@ -27,7 +27,7 @@ test("ZIP download submits its native request synchronously and preserves select
 });
 
 test("ZIP download preserves slow in-flight iframes and reclaims them on load or after proxy timeout", async () => {
-    const dom = new Window({ url: "http://localhost/ecommerce" });
+    const dom = new Window({ url: "http://localhost/ecommerce", settings: { enableIframePageLoading: true } });
     const prevDoc = Object.getOwnPropertyDescriptor(globalThis, "document");
     const prevSetTimeout = globalThis.setTimeout;
     const prevClearTimeout = globalThis.clearTimeout;

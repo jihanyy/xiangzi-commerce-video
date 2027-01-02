@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:
 import { Window } from "happy-dom";
 import type { JianyingDraftPreview } from "../../src/services/api/drama-export";
 
-const dom = new Window({ url: "http://localhost/projects/project" });
+const dom = new Window({ url: "http://localhost/projects/project", settings: { enableIframePageLoading: true } });
 for (const [key, value] of Object.entries({
     window: dom,
     document: dom.document,
